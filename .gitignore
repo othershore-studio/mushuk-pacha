@@ -1,0 +1,16 @@
+# Run data — large, per-run, local (or GPG-archived off-box); never committed.
+/runs/
+*.db
+*.db-wal
+*.db-shm
+*.log
+
+# Build output
+/mushuk
+/mushuk.exe
+/cmd/mushuk/mushuk
+/cmd/mushuk/mushuk.exe
+
+# Editor / OS
+.DS_Store
+*.swp

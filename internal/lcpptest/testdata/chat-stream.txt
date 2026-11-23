@@ -1,0 +1,15 @@
+data: {"choices":[{"index":0,"delta":{"role":"assistant","content":""}}]}
+
+data: {"choices":[{"index":0,"delta":{"reasoning_content":"The user greeted me. "}}]}
+
+data: {"choices":[{"index":0,"delta":{"reasoning_content":"I'll respond warmly and offer help."}}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"Hello"}}]}
+
+data: {"choices":[{"index":0,"delta":{"content":"! How can I help you today?"}}]}
+
+data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":8,"total_tokens":20},"timings":{"prompt_n":12,"prompt_per_second":120.0,"predicted_n":8,"predicted_per_second":40.0}}
+
+data: [DONE]

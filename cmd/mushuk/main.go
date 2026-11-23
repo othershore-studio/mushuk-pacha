@@ -1,0 +1,166 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Command mushuk is the Mushuk Pacha runner. Phase 0 proves the pipe to the
+// model: `hello` streams a plain reply; `toolcheck` de-risks the riskiest
+// dependency — does the small model, via Taita + --jinja, emit a parseable
+// tool call? The world engine and the Khipu memory come in later phases.
+//
+// Connection comes from the environment:
+//
+//	MUSHUK_URL    inference endpoint (default http://localhost:8080; set to e.g. http://yuki:8788)
+//	MUSHUK_TOKEN  bearer token, if the gateway is auth-fronted (optional)
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/othershore-studio/mushuk-pacha/internal/backend"
+	"github.com/othershore-studio/mushuk-pacha/internal/taita"
+	"github.com/othershore-studio/mushuk-pacha/internal/turn"
+)
+
+func main() {
+	if len(os.Args) < 2 {
+		usage()
+		os.Exit(2)
+	}
+	var err error
+	switch os.Args[1] {
+	case "hello":
+		err = cmdHello()
+	case "toolcheck":
+		err = cmdToolcheck()
+	case "-h", "--help", "help":
+		usage()
+		return
+	default:
+		fmt.Fprintf(os.Stderr, "mushuk: unknown command %q\n\n", os.Args[1])
+		usage()
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "mushuk: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func usage() {
+	fmt.Fprint(os.Stderr, `mushuk — Mushuk Pacha runner (Phase 0)
+
+usage:
+  mushuk hello       prove the pipe: stream a one-line reply from the model
+  mushuk toolcheck   de-risk: confirm the model returns a parseable tool_call
+
+environment:
+  MUSHUK_URL    inference endpoint (default http://localhost:8080)
+  MUSHUK_TOKEN  bearer token, if the gateway is auth-fronted (optional)
+`)
+}
+
+// connect builds the backend and reports the connected model, failing loudly if
+// the endpoint is unreachable (a dead backend is an error, never a silent pass).
+func connect(ctx context.Context) (backend.Backend, error) {
+	be, url := taita.FromEnv()
+	fmt.Printf("→ %s\n", url)
+	props, err := be.Props(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("cannot reach the model at %s (set MUSHUK_URL): %w", url, err)
+	}
+	name := props.ModelAlias
+	if name == "" {
+		name = props.ModelID
+	}
+	fmt.Printf("  model: %s  (n_ctx %d)\n\n", name, props.NCtx)
+	return be, nil
+}
+
+func cmdHello() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	be, err := connect(ctx)
+	if err != nil {
+		return err
+	}
+	msgs := []backend.Message{
+		{Role: backend.RoleUser, Content: "Say hello in one short, friendly sentence."},
+	}
+	r, err := turn.Ask(ctx, be, msgs, nil, func(tok string) { fmt.Print(tok) })
+	if err != nil {
+		return err
+	}
+	fmt.Println()
+	reportUsage(r)
+	return nil
+}
+
+func cmdToolcheck() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	be, err := connect(ctx)
+	if err != nil {
+		return err
+	}
+
+	// One dummy tool with a tiny schema. We ask the model to use it; the point is
+	// purely whether a parseable tool_call comes back.
+	params := json.RawMessage(`{
+		"type": "object",
+		"properties": {
+			"mood": {"type": "string", "description": "one word for how you feel right now"}
+		},
+		"required": ["mood"]
+	}`)
+	tools := []backend.ToolDef{{
+		Name:        "report_status",
+		Description: "Report your current mood. Call this instead of answering in prose.",
+		Parameters:  params,
+	}}
+	msgs := []backend.Message{
+		{Role: backend.RoleSystem, Content: "You are a helpful agent with tools. When asked how you feel, you MUST call the report_status tool rather than replying in text."},
+		{Role: backend.RoleUser, Content: "How are you feeling right now?"},
+	}
+
+	r, err := turn.Ask(ctx, be, msgs, tools, nil)
+	if err != nil {
+		return err
+	}
+	reportUsage(r)
+
+	if len(r.ToolCalls) == 0 {
+		if r.Text != "" {
+			fmt.Printf("\nmodel replied in prose instead of calling the tool:\n  %s\n", r.Text)
+		}
+		return fmt.Errorf("FAIL: no tool_call returned — the model (or its llama.cpp parser) did not emit one. " +
+			"Next lever: GBNF/grammar-constrained decoding (add a grammar field to backend.ChatRequest)")
+	}
+
+	fmt.Printf("\n✅ PASS: %d tool call(s) returned\n", len(r.ToolCalls))
+	for i, tc := range r.ToolCalls {
+		fmt.Printf("  [%d] %s(%s)", i, tc.Function.Name, tc.Function.Arguments)
+		// Confirm the arguments are valid JSON — a half-parsed call is a soft fail.
+		if tc.Function.Arguments != "" {
+			var v any
+			if jerr := json.Unmarshal([]byte(tc.Function.Arguments), &v); jerr != nil {
+				fmt.Printf("  ⚠ arguments are not valid JSON: %v", jerr)
+			}
+		}
+		fmt.Println()
+	}
+	return nil
+}
+
+func reportUsage(r turn.Result) {
+	if r.Usage != nil {
+		fmt.Printf("  [%d prompt + %d completion = %d tokens", r.Usage.PromptTokens, r.Usage.CompletionTokens, r.Usage.TotalTokens)
+		if r.Timings != nil && r.Timings.PredictPerSecond > 0 {
+			fmt.Printf(", %.1f tok/s", r.Timings.PredictPerSecond)
+		}
+		fmt.Println("]")
+	}
+}

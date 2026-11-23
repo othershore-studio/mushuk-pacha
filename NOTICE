@@ -1,0 +1,12 @@
+Mushuk Pacha
+Copyright (c) 2026 Daniel Núñez
+
+This product includes software developed as part of llaminGO
+(https://github.com/othershore-studio/llamingo), licensed under the
+Mozilla Public License 2.0. The following packages are vendored from it,
+unmodified except where noted:
+
+  internal/backend   — the llama.cpp native client (LlamaCppNative)
+  internal/lcpptest   — the deterministic GPU-free fake llama-server
+
+The MPL-2.0 license text is in LICENSE.
