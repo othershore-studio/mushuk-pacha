@@ -173,6 +173,7 @@ func cmdRun(argv []string) error {
 	dir := fs.String("dir", "", "run directory for logs (default runs/<id>)")
 	worldName := fs.String("world", "big", "world: 'big' (Phase-2, target not visible) or 'island' (tiny)")
 	khipuOff := fs.Bool("khipu-off", false, "A/B control: disable memory entirely (context-only)")
+	autoJournal := fs.Bool("auto-journal", false, "engine writes a place-node on each new cell (tests memory USE without initiative)")
 	ablateAt := fs.Int("ablate-at", 0, "wipe the Khipu just before this trial (MIT delete-a-note); 0 = never")
 	quiet := fs.Bool("quiet", false, "suppress the live render")
 	if err := fs.Parse(argv); err != nil {
@@ -196,7 +197,7 @@ func cmdRun(argv []string) error {
 	r, err := run.New(be, run.Config{
 		Seed: *seed, MaxTurns: *turns, Trials: *trials, ResetEvery: *reset, CognitiveCap: *cap_,
 		TurnDelay: *delay, Dir: *dir, WorldTmpl: tmpl, Quiet: *quiet,
-		KhipuOff: *khipuOff, AblateAtTrial: *ablateAt,
+		KhipuOff: *khipuOff, AblateAtTrial: *ablateAt, AutoJournal: *autoJournal,
 	})
 	if err != nil {
 		return err

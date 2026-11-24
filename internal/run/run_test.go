@@ -140,6 +140,37 @@ func TestRun_TrialsAndAblation(t *testing.T) {
 	}
 }
 
+// Auto-journal: the engine writes a place-node on each NEW cell, and revisits
+// are counted (the revisit-rate metric). Tests memory-utility without initiative.
+func TestRun_AutoJournal(t *testing.T) {
+	srv := lcpptest.NewServerScript(
+		toolSSE("a", "move", `{"direction":"east"}`),  // new cell → journaled
+		toolSSE("b", "move", `{"direction":"east"}`),  // new cell → journaled
+		toolSSE("c", "move", `{"direction":"west"}`),  // revisit
+	)
+	defer srv.Close()
+	be := backend.New(srv.URL, backend.WithHTTPClient(&http.Client{}))
+
+	dir := t.TempDir()
+	r, err := run.New(be, run.Config{Seed: 1, Trials: 1, MaxTurns: 3, AutoJournal: true, Dir: dir, Quiet: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+
+	khipu := readFile(t, filepath.Join(dir, "khipu.json"))
+	if strings.Count(khipu, `"place-`) < 2 {
+		t.Errorf("auto-journal should have recorded place-nodes:\n%s", khipu)
+	}
+	trace := readFile(t, filepath.Join(dir, "trace.jsonl"))
+	if !strings.Contains(trace, `"revisit_rate"`) || !strings.Contains(trace, `"revisits":1`) {
+		t.Errorf("trial should report revisit-rate with 1 revisit:\n%s", trace)
+	}
+}
+
 // The Khipu-off control offers no memory tools (context-only).
 func TestRun_KhipuOff(t *testing.T) {
 	srv := lcpptest.NewServerScript(toolSSE("m", "move", `{"direction":"east"}`))

@@ -45,6 +45,7 @@ type Config struct {
 	// Experiment conditions:
 	KhipuOff     bool // A/B: disable memory entirely (no tools, no auto-inject) = context-only
 	AblateAtTrial int // wipe the Khipu just before this trial begins (MIT delete-a-note); 0 = never
+	AutoJournal   bool // the engine writes a place-node on each new cell (tests memory-UTILITY without initiative)
 }
 
 func (c *Config) defaults() {
@@ -89,6 +90,10 @@ type Runner struct {
 	trace *jsonlWriter
 	raw   *jsonlWriter
 	out   io.Writer
+	// per-turn / per-trial bookkeeping
+	lastNewCell   bool // the move this turn reached a cell not visited this trial
+	trialMoves    int
+	trialRevisits int
 }
 
 // New builds a Runner against the given backend.
@@ -136,6 +141,14 @@ func (r *Runner) buildTools() {
 				return "that is not a direction", "bad_args"
 			}
 			o := r.w.Apply("move_" + strings.ToLower(strings.TrimSpace(a.Direction)))
+			if o.OK {
+				r.trialMoves++
+				if o.Revisit {
+					r.trialRevisits++
+					return o.Desc, "revisit"
+				}
+				r.lastNewCell = true // new ground this trial → maybe auto-journal
+			}
 			return o.Desc, o.Flag
 		},
 	}
@@ -186,11 +199,20 @@ func (r *Runner) Close() {
 	r.raw.Close()
 }
 
-// trialResult is one episode's turns-to-target (the navigation curve).
+// trialResult is one episode's turns-to-target + revisit-rate (the navigation curve).
 type trialResult struct {
-	n       int
-	turns   int
-	reached bool
+	n        int
+	turns    int
+	reached  bool
+	moves    int
+	revisits int
+}
+
+func (t trialResult) revisitRate() float64 {
+	if t.moves == 0 {
+		return 0
+	}
+	return float64(t.revisits) / float64(t.moves)
 }
 
 // Run executes the trial loop: each trial the Wawa tries to reach the target;
@@ -221,19 +243,19 @@ func (r *Runner) Run(ctx context.Context) error {
 		r.turn++
 
 		if r.w.AtTarget() {
-			res := trialResult{n: trial, turns: r.turn - trialStart, reached: true}
+			res := trialResult{n: trial, turns: r.turn - trialStart, reached: true, moves: r.trialMoves, revisits: r.trialRevisits}
 			results = append(results, res)
-			r.trace.write(traceRecord{Run: r.cfg.RunID, Seed: r.cfg.Seed, Turn: r.turn, Event: "trial", T: nowRFC3339(),
-				Trial: &trialInfo{N: res.n, Turns: res.turns, Reached: true}, World: r.worldState()})
-			r.printf("\n★ trial %d: reached in %d turns\n", res.n, res.turns)
+			r.writeTrial(res)
+			r.printf("\n★ trial %d: reached in %d turns (revisit-rate %.0f%%)\n", res.n, res.turns, 100*res.revisitRate())
 			trial++
+			trialStart = r.turn // advance BEFORE the break so no phantom trailing trial
+			r.trialMoves, r.trialRevisits = 0, 0
 			if trial > r.cfg.Trials {
 				break
 			}
 			// New episode: respawn, wipe context (the Khipu persists), maybe ablate.
 			r.w.Respawn()
 			r.conv = r.conv[:1]
-			trialStart = r.turn
 			r.maybeAblate(trial)
 			r.printf("— new trial %d (context cleared; memory kept) —\n", trial)
 		} else if r.cfg.ResetEvery > 0 && (r.turn-trialStart)%r.cfg.ResetEvery == 0 {
@@ -249,7 +271,9 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 	// A trial in progress when we stopped didn't reach the target.
 	if len(results) < trial && r.turn-trialStart > 0 {
-		results = append(results, trialResult{n: trial, turns: r.turn - trialStart, reached: false})
+		res := trialResult{n: trial, turns: r.turn - trialStart, reached: false, moves: r.trialMoves, revisits: r.trialRevisits}
+		results = append(results, res)
+		r.writeTrial(res)
 	}
 	if note == "done" && r.turn >= r.cfg.MaxTurns {
 		note = "max_turns"
@@ -258,6 +282,12 @@ func (r *Runner) Run(ctx context.Context) error {
 	r.trace.write(traceRecord{Run: r.cfg.RunID, Seed: r.cfg.Seed, Turn: r.turn, Event: "end", T: nowRFC3339(), Note: note, World: r.worldState()})
 	r.summary(note, results)
 	return nil
+}
+
+func (r *Runner) writeTrial(res trialResult) {
+	r.trace.write(traceRecord{Run: r.cfg.RunID, Seed: r.cfg.Seed, Turn: r.turn, Event: "trial", T: nowRFC3339(),
+		Trial: &trialInfo{N: res.n, Turns: res.turns, Reached: res.reached, Moves: res.moves, Revisits: res.revisits, RevisitRate: res.revisitRate()},
+		World: r.worldState()})
 }
 
 // maybeAblate wipes the Khipu just before the given trial if configured — the
@@ -301,7 +331,7 @@ func (r *Runner) summary(note string, results []trialResult) {
 		if !t.reached {
 			mark = "… (not reached)"
 		}
-		r.printf("  trial %d: %d turns %s\n", t.n, t.turns, mark)
+		r.printf("  trial %d: %d turns, revisit-rate %.0f%% (%d/%d) %s\n", t.n, t.turns, 100*t.revisitRate(), t.revisits, t.moves, mark)
 		if t.reached {
 			sum += t.turns
 			reached++
@@ -319,6 +349,7 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	// Compose the Wawa's local view. The goal is the measurement crutch (what it
 	// is looking for — never where it is); re-injected each turn so the metric is
 	// spatial memory, not goal memory.
+	r.lastNewCell = false
 	v := r.w.View()
 	v.Goal = r.w.TargetDesc()
 	recalled := []string{}
@@ -394,6 +425,12 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 		}
 	}
 
+	// Auto-journal: on reaching new ground, the engine records the place (tests
+	// whether the 12B can USE a map without having to initiate journaling).
+	if r.cfg.AutoJournal && r.lastNewCell {
+		r.journalPlace()
+	}
+
 	r.trace.write(traceRecord{
 		Run: r.cfg.RunID, Seed: r.cfg.Seed, Turn: r.turn, Event: "turn", T: nowRFC3339(),
 		World:   r.worldState(),
@@ -418,6 +455,36 @@ func (r *Runner) cue(v prompt.View) string {
 		b.WriteString(v.CameFrom)
 	}
 	return b.String()
+}
+
+// journalPlace records the current cell as a place-node (auto-journal). The node
+// NAME is an internal coord key the agent never sees; the description + feature
+// tags are what surface (and cue) via auto-inject. Upsert, so re-visiting a cell
+// on a later trial just refreshes it.
+func (r *Runner) journalPlace() {
+	p := r.w.Pos()
+	v := r.w.View()
+	var desc strings.Builder
+	desc.WriteString(v.Here)
+	tags := []string{"place"}
+	for _, s := range v.Sights {
+		desc.WriteString("; ")
+		desc.WriteString(s.Dir)
+		desc.WriteString(": ")
+		desc.WriteString(s.Desc)
+		if s.Desc != "open ground" && s.Desc != "water" { // a landmark worth cueing on
+			tags = append(tags, s.Dir, featureTag(s.Desc))
+		}
+	}
+	r.k.Remember(r.turn, fmt.Sprintf("place-%d-%d", p.X, p.Y), desc.String(), tags)
+}
+
+// featureTag slugs a neutral description into a cue token ("a tall stone" → "tall-stone").
+func featureTag(desc string) string {
+	s := strings.ToLower(desc)
+	s = strings.TrimPrefix(s, "a ")
+	s = strings.TrimPrefix(s, "the ")
+	return strings.ReplaceAll(strings.TrimSpace(s), " ", "-")
 }
 
 func (r *Runner) worldState() *worldState {

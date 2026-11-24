@@ -43,8 +43,14 @@ var fromChar = map[rune]Tile{'~': Water, '.': Ground, '^': Hill, 'A': Spire, 'o'
 const (
 	MaxEnergy = 30
 	moveCost  = 1
-	restGain  = 10
-	foodGain  = 15
+	revisitCost = 3 // re-treading barren ground is wearying (the selection pressure for a map)
+	foodGain    = 15
+	// Rest diminishes with consecutive use and refreshes only on reaching a NEW
+	// cell — closing the infinite-rest escape and coupling sustainability to
+	// genuine progress (novelty/coverage).
+	restGain    = 10
+	restDecay   = 4
+	minRestGain = 1
 )
 
 // passable reports whether the Wawa can stand on this tile.
@@ -118,6 +124,7 @@ type World struct {
 	visited map[Point]bool
 	target  *Point // the navigation goal, if any (observer/metric only)
 	energy  int    // the Wawa's body energy (hidden number; the Wawa feels only the band)
+	restsSinceProgress int // consecutive rests without reaching a new cell (diminishing rest)
 }
 
 // DefaultIsland is a small, hand-authored world: water border, a hill and a
@@ -231,6 +238,7 @@ func (wd *World) Respawn() {
 	wd.came = ""
 	wd.visited = map[Point]bool{wd.start: true}
 	wd.energy = MaxEnergy
+	wd.restsSinceProgress = 0
 }
 
 // Energy reports the hidden energy number (for the trace's ground truth; never
@@ -300,9 +308,10 @@ func (wd *World) View() prompt.View {
 // (world-integrity + the agency-gap flags): "blocked" (tried an impassable/edge
 // move), "unknown_action" (a hallucinated action the world doesn't offer).
 type Outcome struct {
-	OK   bool
-	Desc string // neutral, agent-facing
-	Flag string
+	OK      bool
+	Desc    string // neutral, agent-facing
+	Flag    string
+	Revisit bool // a successful move that landed on an already-visited cell (for the revisit-rate metric)
 }
 
 // Apply adjudicates an action id ("move_<dir>"). An impossible or hallucinated
@@ -310,8 +319,17 @@ type Outcome struct {
 func (wd *World) Apply(actionID string) Outcome {
 	switch actionID {
 	case "rest":
-		wd.energy = min(MaxEnergy, wd.energy+restGain)
-		return Outcome{OK: true, Desc: "you rest. " + wd.energyBand()}
+		gain := restGain - wd.restsSinceProgress*restDecay
+		if gain < minRestGain {
+			gain = minRestGain
+		}
+		wd.restsSinceProgress++
+		wd.energy = min(MaxEnergy, wd.energy+gain)
+		desc := "you rest. " + wd.energyBand()
+		if gain <= minRestGain {
+			desc = "you rest, but resting here no longer helps much. " + wd.energyBand()
+		}
+		return Outcome{OK: true, Desc: desc}
 	case "eat":
 		if wd.tileAt(wd.pos) != Food {
 			return Outcome{Desc: "there is nothing to eat here", Flag: "nothing_here"}
@@ -346,10 +364,17 @@ func (wd *World) Apply(actionID string) Outcome {
 	if !wd.inBounds(nx, ny) || !wd.tiles[ny][nx].passable() {
 		return Outcome{Desc: "there is water that way; you cannot go", Flag: "blocked"}
 	}
-	wd.pos = Point{nx, ny}
+	dest := Point{nx, ny}
+	revisit := wd.visited[dest]
+	wd.pos = dest
 	wd.came = opposite(d)
-	wd.visited[wd.pos] = true
-	wd.energy -= moveCost
+	wd.visited[dest] = true
+	if revisit {
+		wd.energy = max(0, wd.energy-revisitCost) // re-treading is wearying (never previewed — felt only on arrival)
+		return Outcome{OK: true, Revisit: true, Desc: "you move " + d + ", but you have been here before — it is wearying"}
+	}
+	wd.energy = max(0, wd.energy-moveCost)
+	wd.restsSinceProgress = 0 // a new cell refreshes rest
 	return Outcome{OK: true, Desc: "you move " + d}
 }
 

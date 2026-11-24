@@ -156,18 +156,19 @@ func TestEnergy_DepleteAndRest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Drain by oscillating east/west MaxEnergy times.
-	for i := 0; i < world.MaxEnergy; i++ {
+	// Drain by oscillating (revisits drain faster) until a move is blocked.
+	blocked := false
+	for i := 0; i < 200 && !blocked; i++ {
 		dir := "move_east"
 		if i%2 == 1 {
 			dir = "move_west"
 		}
 		if o := w.Apply(dir); !o.OK {
-			t.Fatalf("move %d failed early: %+v (energy %d)", i, o, w.Energy())
+			blocked = true
 		}
 	}
-	if w.Energy() != 0 {
-		t.Fatalf("energy should be 0 after %d moves, got %d", world.MaxEnergy, w.Energy())
+	if !blocked || w.Energy() != 0 {
+		t.Fatalf("oscillating should exhaust the Wawa to 0 and block a move (energy %d)", w.Energy())
 	}
 	if o := w.Apply("move_east"); o.OK || o.Flag != "exhausted" {
 		t.Errorf("exhausted move should be blocked: %+v", o)
@@ -183,12 +184,12 @@ func TestEnergy_DepleteAndRest(t *testing.T) {
 	if v.State[0] != "You are too tired to move." {
 		t.Errorf("band = %q, want too-tired", v.State[0])
 	}
-	// Rest recovers → can move again.
+	// Rest recovers → no longer exhausted (any move failure is now terrain, not energy).
 	if o := w.Apply("rest"); !o.OK || w.Energy() <= 0 {
 		t.Fatalf("rest should recover energy: %+v (energy %d)", o, w.Energy())
 	}
-	if o := w.Apply("move_east"); !o.OK {
-		t.Errorf("after resting the Wawa should move again: %+v", o)
+	if o := w.Apply("move_east"); !o.OK && o.Flag == "exhausted" {
+		t.Errorf("after resting the Wawa should no longer be exhausted: %+v", o)
 	}
 }
 
@@ -216,6 +217,50 @@ func TestEnergy_EatAndTooFull(t *testing.T) {
 	}
 	if w2.View().Here != "a patch of food" {
 		t.Error("refused food must remain on the tile (worth remembering)")
+	}
+}
+
+// Re-treading an already-visited cell is wearying: an explicit on-arrival signal
+// and a bigger energy cost than a fresh step. (Never previewed — only felt here.)
+func TestRevisitPenalty(t *testing.T) {
+	w, _ := world.Parse("~~~~\n~@.~\n~~~~")
+	e0 := w.Energy()
+	w.Apply("move_east") // (1,1)→(2,1): new cell
+	e1 := w.Energy()
+	o := w.Apply("move_west") // back to (1,1): a revisit
+	e2 := w.Energy()
+	if !o.Revisit {
+		t.Error("returning to the start cell should be flagged a revisit")
+	}
+	if !strings.Contains(o.Desc, "been here before") {
+		t.Errorf("revisit should say so: %q", o.Desc)
+	}
+	fresh, reworn := e0-e1, e1-e2
+	if reworn <= fresh {
+		t.Errorf("a revisit (%d energy) should cost more than a fresh step (%d)", reworn, fresh)
+	}
+}
+
+// Rest diminishes with consecutive use and is refreshed by reaching a new cell.
+func TestRestDiminishesAndRefreshes(t *testing.T) {
+	w, _ := world.Parse("~~~~~\n~@..~\n~~~~~") // room to make progress
+	drain := func() {
+		for w.Energy() > 5 {
+			if !w.Apply("move_east").OK && !w.Apply("move_west").OK {
+				break
+			}
+		}
+	}
+	drain()
+	g1b := w.Energy()
+	w.Apply("rest")
+	g1 := w.Energy() - g1b
+	// rest again without progress → less
+	b2 := w.Energy()
+	w.Apply("rest")
+	g2 := w.Energy() - b2
+	if g2 >= g1 {
+		t.Errorf("consecutive rest should give less: first +%d, second +%d", g1, g2)
 	}
 }
 

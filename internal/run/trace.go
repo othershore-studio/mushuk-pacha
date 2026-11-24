@@ -74,9 +74,12 @@ type traceRecord struct {
 
 // trialInfo records one episode's turns-to-target (the navigation curve).
 type trialInfo struct {
-	N       int  `json:"n"`
-	Turns   int  `json:"turns"`
-	Reached bool `json:"reached"`
+	N        int     `json:"n"`
+	Turns    int     `json:"turns"`
+	Reached  bool    `json:"reached"`
+	Moves    int     `json:"moves"`
+	Revisits int     `json:"revisits"`
+	RevisitRate float64 `json:"revisit_rate"` // revisits / moves — the direct "using spatial memory?" metric
 }
 
 type worldState struct {
