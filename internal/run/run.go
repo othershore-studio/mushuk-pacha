@@ -366,6 +366,13 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 		if len(recalled) > 0 {
 			r.k.Touch(r.turn, recalled...) // any surfacing is an access (recency clock)
 		}
+		// Surface memory as peer options in the menu — the model acts from what the
+		// "You can:" list offers, so memory must be listed like moves are (not just
+		// a hidden tool). These are cognitive (free, intra-turn): choosing one does
+		// not end the turn.
+		v.Actions = append(v.Actions,
+			prompt.Action{ID: "remember", Label: "remember this place"},
+			prompt.Action{ID: "recall", Label: "recall a place"})
 	}
 	promptText := prompt.Assemble(v, r.rnd)
 	if !r.cfg.KeepContext {
