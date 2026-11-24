@@ -266,6 +266,32 @@ func TestRestDiminishesAndRefreshes(t *testing.T) {
 	}
 }
 
+// A tall stone is glimpsed from a distance within range (a directional gradient),
+// but not from across the island.
+func TestDistantLandmark(t *testing.T) {
+	// start (1,1), spire (8,1): Chebyshev 7 > sightRange(6) → not visible at start.
+	w, _ := world.Parse("~~~~~~~~~~\n~@......A~\n~~~~~~~~~~")
+	glimpse := func(v prompt.View) (bool, string) {
+		for _, s := range v.State {
+			if strings.Contains(s, "glimpse a tall stone") {
+				return true, s
+			}
+		}
+		return false, ""
+	}
+	if ok, _ := glimpse(w.View()); ok {
+		t.Error("the stone should NOT be visible from across the island (d=7 > range)")
+	}
+	w.Apply("move_east") // (2,1): d=6, now in range
+	ok, line := glimpse(w.View())
+	if !ok {
+		t.Fatal("the stone should be glimpsed once within range")
+	}
+	if !strings.Contains(line, "east") {
+		t.Errorf("glimpse should give a direction (east), got %q", line)
+	}
+}
+
 // A clue can be read (its text), and reading is free (no energy) and offered in
 // the menu while standing on it.
 func TestClue_Read(t *testing.T) {

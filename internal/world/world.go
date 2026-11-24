@@ -371,7 +371,58 @@ func (wd *World) View() prompt.View {
 	}
 	// Rest is always available (how the Wawa recovers — effect discovered, not told).
 	v.Actions = append(v.Actions, prompt.Action{ID: "rest", Label: "rest"})
+
+	// Distant landmark: a tall stone is visible from afar within a limited range —
+	// a directional gradient once you have a line on it, but not from across the
+	// whole island (far/early → explore + lean on the clue/memory). Adjacent (d==1)
+	// is already an ordinary Sight.
+	if wd.target != nil {
+		if d := cheb(wd.pos, *wd.target); d >= 2 && d <= sightRange {
+			v.State = append(v.State, "In the distance to the "+compassTo(wd.pos, *wd.target)+", you glimpse a tall stone.")
+		}
+	}
 	return v
+}
+
+const sightRange = 6
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
+}
+
+func cheb(a, b Point) int {
+	if dx, dy := abs(a.X-b.X), abs(a.Y-b.Y); dx > dy {
+		return dx
+	} else {
+		return dy
+	}
+}
+
+// compassTo is the rough direction from → to ("south-east", "north", …).
+func compassTo(from, to Point) string {
+	var v, h string
+	if to.Y < from.Y {
+		v = "north"
+	} else if to.Y > from.Y {
+		v = "south"
+	}
+	if to.X < from.X {
+		h = "west"
+	} else if to.X > from.X {
+		h = "east"
+	}
+	switch {
+	case v != "" && h != "":
+		return v + "-" + h
+	case v != "":
+		return v
+	case h != "":
+		return h
+	}
+	return "here"
 }
 
 // Outcome is the adjudication of one action. Flag names a failure for the trace

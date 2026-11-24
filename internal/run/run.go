@@ -99,6 +99,7 @@ type Runner struct {
 	lastNewCell   bool // the move this turn reached a cell not visited this trial
 	trialMoves    int
 	trialRevisits int
+	recalled      string // the latest deliberate retrieval (recall/recall_nearby/read), carried ONE turn forward
 }
 
 // New builds a Runner against the given backend.
@@ -184,7 +185,13 @@ func (r *Runner) buildTools() {
 	emptyObj := json.RawMessage(`{"type":"object","properties":{}}`)
 	r.specs["read"] = toolSpec{
 		def: backend.ToolDef{Name: "read", Description: "Read the markings here.", Parameters: emptyObj},
-		run: func(_ int, _ json.RawMessage) (string, string) { o := r.w.Apply("read"); return o.Desc, o.Flag },
+		run: func(_ int, _ json.RawMessage) (string, string) {
+			o := r.w.Apply("read")
+			if o.OK {
+				r.recalled = o.Desc // carry what you just read one turn forward
+			}
+			return o.Desc, o.Flag
+		},
 	}
 	r.defs = append(r.defs, r.specs["read"].def)
 
@@ -222,7 +229,7 @@ func (r *Runner) buildTools() {
 	}
 	r.specs["recall_nearby"] = toolSpec{
 		def: backend.ToolDef{Name: "recall_nearby", Description: "Recall what you know about the places next to you.", Parameters: emptyObj},
-		run: func(turn int, _ json.RawMessage) (string, string) { return r.recallNearby(turn), "" },
+		run: func(turn int, _ json.RawMessage) (string, string) { res := r.recallNearby(turn); r.recalled = res; return res, "" },
 	}
 	// recall — deliberate recall by a word/tag, from ANYWHERE (not only adjacent):
 	// the semantic counterpart to recall_nearby's spatial lookup.
@@ -246,7 +253,9 @@ func (r *Runner) buildTools() {
 				names = append(names, h.Name)
 			}
 			r.k.Touch(turn, names...)
-			return b.String(), ""
+			res := b.String()
+			r.recalled = res // carry the recalled fact one turn forward (survives the no-context wipe once)
+			return res, ""
 		},
 	}
 	r.defs = append(r.defs, r.specs["remember_here"].def, r.specs["recall_nearby"].def, r.specs["recall"].def)
@@ -432,6 +441,13 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	r.lastNewCell = false
 	v := r.w.View()
 	v.Goal = r.w.TargetDesc()
+	// 1-turn echo of the last deliberate retrieval: under no-context a recall's
+	// result would otherwise vanish next turn (Daniel's catch). Carry it ONE turn,
+	// then clear — working memory, not permanent.
+	if carry := r.recalled; carry != "" {
+		v.State = append(v.State, "You recently recalled: "+carry)
+	}
+	r.recalled = ""
 	recalled := []string{}
 	if !r.cfg.KhipuOff { // auto-inject the closest memories (the engine-cued recall)
 		surfaced := r.k.Surface(r.cue(v), 4, r.rnd)

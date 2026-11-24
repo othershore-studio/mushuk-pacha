@@ -247,6 +247,57 @@ func TestRun_SemanticRecallAfterMovingAway(t *testing.T) {
 	}
 }
 
+// A deliberate recall is carried ONE turn forward ("You recently recalled: …"),
+// so its result survives the no-context wipe for the next decision — then clears.
+func TestRun_RecallCarriesOneTurn(t *testing.T) {
+	srv := lcpptest.NewServerScript(
+		toolSSE("1", "remember_here", `{"note":"the tall stone is past the water"}`), // store (cognitive)
+		toolSSE("2", "recall", `{"query":"stone"}`),                                   // recall it (cognitive → sets carry)
+		toolSSE("3", "move", `{"direction":"east"}`),                                  // ends turn 1
+		toolSSE("4", "move", `{"direction":"east"}`),                                  // turn 2
+		toolSSE("5", "move", `{"direction":"south"}`),                                 // turn 3
+	)
+	defer srv.Close()
+	be := backend.New(srv.URL, backend.WithHTTPClient(&http.Client{}))
+
+	dir := t.TempDir()
+	r, err := run.New(be, run.Config{Seed: 1, Trials: 1, MaxTurns: 3, WorldTmpl: world.BigIsland, Dir: dir, Quiet: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+
+	var carriedOnce, clearedAfter bool
+	for _, ln := range strings.Split(strings.TrimSpace(readFile(t, filepath.Join(dir, "trace.jsonl"))), "\n") {
+		var rec struct {
+			Turn    int `json:"turn"`
+			Percept *struct {
+				Prompt string `json:"prompt"`
+			} `json:"percept"`
+		}
+		_ = json.Unmarshal([]byte(ln), &rec)
+		if rec.Percept == nil {
+			continue
+		}
+		recent := strings.Contains(rec.Percept.Prompt, "You recently recalled")
+		if rec.Turn == 1 && recent {
+			carriedOnce = true // turn 2 (index 1) sees turn-1's recall
+		}
+		if rec.Turn == 2 && !recent {
+			clearedAfter = true // turn 3: the echo has cleared (1-turn only)
+		}
+	}
+	if !carriedOnce {
+		t.Error("a recall should carry into the NEXT turn's prompt")
+	}
+	if !clearedAfter {
+		t.Error("the recall echo should clear after one turn (not permanent)")
+	}
+}
+
 // The Khipu-off control offers no memory tools (context-only).
 func TestRun_KhipuOff(t *testing.T) {
 	srv := lcpptest.NewServerScript(toolSSE("m", "move", `{"direction":"east"}`))
