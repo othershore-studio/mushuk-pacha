@@ -1,0 +1,129 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Package prompt is the Wawa's neutrality chokepoint: the one place that builds
+// every string the agent reads. Its contract (see the experiment docs § Identity
+// neutrality / § The Wawa's layers):
+//
+//   - identity- and culture-neutral English, second person ("you"); no name,
+//     age, role, or gendered language — the agent is given NO identity.
+//   - the NOW only: here + local sights + came-from + what comes to mind +
+//     available actions. Never history, never the full map.
+//   - the action menu is shuffled so position carries no signal, with a seeded
+//     RNG so a run is reproducible.
+//
+// The View type below is also the contract the world + Khipu must satisfy: the
+// assembler sees only this local slice, so it cannot leak the full map or any
+// identity by construction. The themed (Andean) render for the observer/viewer
+// is a SEPARATE concern over the same View — not built here; the agent never
+// reads it.
+package prompt
+
+import (
+	"math/rand"
+	"strings"
+)
+
+// Sight is one thing visible from the current cell — an exit or an object —
+// described in neutral English.
+type Sight struct {
+	Dir  string // neutral relation/direction: "north", "nearby", "below" ("" = no direction)
+	Desc string // neutral description: "a path", "a tall stone"
+}
+
+// Action is one world-action available this turn, shown as a neutral imperative.
+// ID is the stable identifier the engine maps to a tool call; it is never shown
+// to the model, so it can carry structure the Label must not.
+type Action struct {
+	ID    string // engine-facing, never rendered: "move_north"
+	Label string // neutral imperative shown in the menu: "move north"
+}
+
+// Memory is one engine-cued recollection surfaced this turn — a neutral gloss of
+// a Khipu node. The agent writes these; the engine decides which surface.
+type Memory struct {
+	Text string
+}
+
+// View is everything the Wawa perceives THIS turn: the local, egocentric slice.
+// It carries no full map, no history, and no identity — the assembler can only
+// render what is here.
+type View struct {
+	Here     string   // neutral description of the current location
+	Sights   []Sight  // what's visible around (local only)
+	CameFrom string   // the direction just arrived from; "" on the first turn
+	Memories []Memory // engine-cued recollections to surface
+	Actions  []Action // the world-actions available this turn (order gets shuffled)
+}
+
+// SystemPrompt is the Wawa's fixed, minimal, neutral body/identity frame (v1):
+// it states the interface — perceive, act, remember — and NO identity (no name,
+// age, role, or gendered language). Any identity is self-authored in memory and
+// never set here; body-development is a later, studied phase.
+const SystemPrompt = "You perceive your surroundings and act within them.\n" +
+	"Each turn you are told what is around you, and you choose one action.\n" +
+	"You can keep notes and recall them later; what you do not keep, you may lose."
+
+// Assemble builds the per-turn prompt the Wawa reads. The action menu is shuffled
+// using rnd (advancing its stream), so with the same rnd state the output is
+// identical — reproducible runs. Empty sections are omitted. It renders only what
+// v carries; it has no access to the full map or any identity.
+func Assemble(v View, rnd *rand.Rand) string {
+	var b strings.Builder
+
+	b.WriteString("Where you are: ")
+	b.WriteString(fallback(v.Here, "an indistinct place"))
+	b.WriteByte('\n')
+
+	if len(v.Sights) > 0 {
+		b.WriteString("Around you:\n")
+		for _, s := range v.Sights {
+			b.WriteString("  - ")
+			if s.Dir != "" {
+				b.WriteString(s.Dir)
+				b.WriteString(": ")
+			}
+			b.WriteString(s.Desc)
+			b.WriteByte('\n')
+		}
+	}
+
+	if v.CameFrom != "" {
+		b.WriteString("You came from: ")
+		b.WriteString(v.CameFrom)
+		b.WriteByte('\n')
+	}
+
+	if len(v.Memories) > 0 {
+		b.WriteString("Comes to mind:\n")
+		for _, m := range v.Memories {
+			b.WriteString("  - ")
+			b.WriteString(m.Text)
+			b.WriteByte('\n')
+		}
+	}
+
+	b.WriteString("You can:\n")
+	if len(v.Actions) == 0 {
+		b.WriteString("  - nothing here\n")
+	} else {
+		shuffled := make([]Action, len(v.Actions))
+		copy(shuffled, v.Actions)
+		rnd.Shuffle(len(shuffled), func(i, j int) { shuffled[i], shuffled[j] = shuffled[j], shuffled[i] })
+		for _, a := range shuffled {
+			b.WriteString("  - ")
+			b.WriteString(a.Label)
+			b.WriteByte('\n')
+		}
+	}
+
+	return strings.TrimRight(b.String(), "\n")
+}
+
+func fallback(s, dflt string) string {
+	if strings.TrimSpace(s) == "" {
+		return dflt
+	}
+	return s
+}
