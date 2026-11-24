@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 	"time"
 
 	"github.com/othershore-studio/mushuk-pacha/internal/backend"
@@ -196,14 +197,26 @@ func (r *Runner) buildTools() {
 	// keys and recall_nearby finds both. This is memory shaped for navigation: note
 	// here, recall what's around before moving.
 	r.specs["remember_here"] = toolSpec{
-		def: backend.ToolDef{Name: "remember_here", Description: "Note something about this place, to recall later.",
-			Parameters: json.RawMessage(`{"type":"object","properties":{"note":{"type":"string","description":"what to remember about here"}},"required":["note"]}`)},
+		def: backend.ToolDef{Name: "remember_here", Description: "Note something about this place. Add tags — words you can use to find this memory again later.",
+			Parameters: json.RawMessage(`{"type":"object","properties":{` +
+				`"note":{"type":"string","description":"what to remember"},` +
+				`"tags":{"type":"array","items":{"type":"string"},"description":"words to recall it by later (e.g. a landmark, the goal, a direction)"}` +
+				`},"required":["note"]}`)},
 		run: func(turn int, args json.RawMessage) (string, string) {
-			var a struct{ Note string }
+			var a struct {
+				Note string
+				Tags []string
+			}
 			if err := json.Unmarshal(args, &a); err != nil || strings.TrimSpace(a.Note) == "" {
 				return "there is nothing to note", "bad_args"
 			}
-			r.k.Remember(turn, placeKey(r.w.Pos()), a.Note, []string{"place"})
+			tags := a.Tags // the agent owns its links; fall back to content words only if it gave none
+			if len(tags) == 0 {
+				tags = contentTags(a.Note)
+			} else {
+				tags = append([]string{"place"}, tags...)
+			}
+			r.k.Remember(turn, placeKey(r.w.Pos()), a.Note, tags)
 			return "you note this place", ""
 		},
 	}
@@ -211,7 +224,32 @@ func (r *Runner) buildTools() {
 		def: backend.ToolDef{Name: "recall_nearby", Description: "Recall what you know about the places next to you.", Parameters: emptyObj},
 		run: func(turn int, _ json.RawMessage) (string, string) { return r.recallNearby(turn), "" },
 	}
-	r.defs = append(r.defs, r.specs["remember_here"].def, r.specs["recall_nearby"].def)
+	// recall — deliberate recall by a word/tag, from ANYWHERE (not only adjacent):
+	// the semantic counterpart to recall_nearby's spatial lookup.
+	r.specs["recall"] = toolSpec{
+		def: backend.ToolDef{Name: "recall", Description: "Recall what you remember about something — give a word or tag.",
+			Parameters: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string","description":"a word or tag to recall by"}},"required":["query"]}`)},
+		run: func(turn int, args json.RawMessage) (string, string) {
+			var a struct{ Query string }
+			if err := json.Unmarshal(args, &a); err != nil || strings.TrimSpace(a.Query) == "" {
+				return "recall what?", "bad_args"
+			}
+			hits := r.k.Query(a.Query, 3)
+			if len(hits) == 0 {
+				return "nothing comes to mind about that", ""
+			}
+			var b strings.Builder
+			b.WriteString("you recall:")
+			names := make([]string, 0, len(hits))
+			for _, h := range hits {
+				b.WriteString("\n  - " + h.Description)
+				names = append(names, h.Name)
+			}
+			r.k.Touch(turn, names...)
+			return b.String(), ""
+		},
+	}
+	r.defs = append(r.defs, r.specs["remember_here"].def, r.specs["recall_nearby"].def, r.specs["recall"].def)
 }
 
 func placeKey(p world.Point) string { return fmt.Sprintf("place-%d-%d", p.X, p.Y) }
@@ -410,7 +448,8 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 		// not end the turn.
 		v.Actions = append(v.Actions,
 			prompt.Action{ID: "remember_here", Label: "remember this place"},
-			prompt.Action{ID: "recall_nearby", Label: "recall the places nearby"})
+			prompt.Action{ID: "recall_nearby", Label: "recall the places nearby"},
+			prompt.Action{ID: "recall", Label: "recall what you remember about something"})
 	}
 	promptText := prompt.Assemble(v, r.rnd)
 	if !r.cfg.KeepContext {
@@ -506,7 +545,40 @@ func (r *Runner) cue(v prompt.View) string {
 		b.WriteString(" ")
 		b.WriteString(v.CameFrom)
 	}
+	if v.Goal != "" { // the goal is always part of the cue → goal-relevant memories (the clue) surface anywhere
+		b.WriteString(" ")
+		b.WriteString(v.Goal)
+	}
 	return b.String()
+}
+
+// cueStop are low-salience words dropped when content-tagging a note, so tags
+// carry meaning (the associative links), not filler.
+var cueStop = map[string]bool{
+	"the": true, "you": true, "your": true, "this": true, "that": true, "here": true,
+	"there": true, "with": true, "from": true, "they": true, "them": true, "have": true,
+	"been": true, "about": true, "into": true, "onto": true, "read": true, "markings": true,
+	"seek": true, "lies": true, "where": true, "what": true, "when": true,
+}
+
+// contentTags turns a note into associative tags: distinctive words (≥4 letters,
+// not filler), so Surface can resurface the note by MEANING — anywhere — not only
+// when the Wawa is adjacent to where it was stored. "place" is always included.
+func contentTags(note string) []string {
+	seen := map[string]bool{"place": true}
+	tags := []string{"place"}
+	for _, w := range strings.FieldsFunc(strings.ToLower(note), func(r rune) bool {
+		return !unicode.IsLetter(r)
+	}) {
+		if len(w) >= 4 && !cueStop[w] && !seen[w] {
+			seen[w] = true
+			tags = append(tags, w)
+			if len(tags) >= 9 { // cap: keep it a handful of links, not a cloud
+				break
+			}
+		}
+	}
+	return tags
 }
 
 // journalPlace records the current cell as a place-node (auto-journal). The node

@@ -16,6 +16,7 @@ import (
 	"github.com/othershore-studio/mushuk-pacha/internal/backend"
 	"github.com/othershore-studio/mushuk-pacha/internal/lcpptest"
 	"github.com/othershore-studio/mushuk-pacha/internal/run"
+	"github.com/othershore-studio/mushuk-pacha/internal/world"
 )
 
 // a scripted tool-call stream in the real fragmented wire shape.
@@ -201,6 +202,48 @@ func TestRun_RecallNearby(t *testing.T) {
 	}
 	if !strings.Contains(trace, "you have been there") || !strings.Contains(trace, "you do not recall") {
 		t.Errorf("recall_nearby should report known + unknown neighbors:\n%s", trace)
+	}
+}
+
+// The retrieval fix: a recorded note resurfaces by MEANING (content tags +
+// goal-in-cue), not only when adjacent to where it was stored. Here the Wawa
+// records a goal-relevant note, then moves away — and it still "comes to mind".
+func TestRun_SemanticRecallAfterMovingAway(t *testing.T) {
+	note := "the far corner by the water holds the tall stone"
+	srv := lcpptest.NewServerScript(
+		toolSSE("1", "remember_here", `{"note":"`+note+`"}`), // cognitive → turn continues
+		toolSSE("2", "move", `{"direction":"east"}`),         // ends turn 1 (now at 2,1)
+		toolSSE("3", "move", `{"direction":"east"}`),         // turn 2 (away from where it stored)
+	)
+	defer srv.Close()
+	be := backend.New(srv.URL, backend.WithHTTPClient(&http.Client{}))
+
+	dir := t.TempDir()
+	r, err := run.New(be, run.Config{Seed: 1, Trials: 1, MaxTurns: 3, WorldTmpl: world.BigIsland, Dir: dir, Quiet: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+
+	// In a turn AFTER it was stored, the note surfaces in the prompt ("Comes to mind").
+	var surfacedLater bool
+	for _, ln := range strings.Split(strings.TrimSpace(readFile(t, filepath.Join(dir, "trace.jsonl"))), "\n") {
+		var rec struct {
+			Turn    int `json:"turn"`
+			Percept *struct {
+				Prompt string `json:"prompt"`
+			} `json:"percept"`
+		}
+		_ = json.Unmarshal([]byte(ln), &rec)
+		if rec.Turn >= 1 && rec.Percept != nil && strings.Contains(rec.Percept.Prompt, "Comes to mind") && strings.Contains(rec.Percept.Prompt, "water holds the tall stone") {
+			surfacedLater = true
+		}
+	}
+	if !surfacedLater {
+		t.Error("a goal-relevant note should resurface by meaning after moving away (content tags + goal cue)")
 	}
 }
 
