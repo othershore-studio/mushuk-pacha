@@ -47,6 +47,7 @@ type Config struct {
 	KhipuOff     bool // A/B: disable memory entirely (no tools, no auto-inject) = context-only
 	AblateAtTrial int // wipe the Khipu just before this trial begins (MIT delete-a-note); 0 = never
 	AutoJournal   bool // the engine writes a place-node on each new cell (tests memory-UTILITY without initiative)
+	NoHeading     bool // disable the held-heading tool (run de-sink alone, for attribution)
 	KeepContext   bool // keep accumulating chat history across turns (the old mode). Default false =
 	//                    "only the current information": each turn is fresh (system + senses + surfaced
 	//                    memories), so the Khipu is the SOLE thread of continuity across turns — the
@@ -100,6 +101,7 @@ type Runner struct {
 	trialMoves    int
 	trialRevisits int
 	recalled      string // the latest deliberate retrieval (recall/recall_nearby/read), carried ONE turn forward
+	heading       string // the Wawa's OWN committed plan/intent — persists across turns (the throughline no-context strips); reset per trial
 }
 
 // New builds a Runner against the given backend.
@@ -259,6 +261,28 @@ func (r *Runner) buildTools() {
 		},
 	}
 	r.defs = append(r.defs, r.specs["remember_here"].def, r.specs["recall_nearby"].def, r.specs["recall"].def)
+
+	if r.cfg.NoHeading {
+		return // run de-sink alone (no held-heading) for clean attribution
+	}
+
+	// set_heading — the Wawa commits to a plan/intent that PERSISTS across turns
+	// (unlike the 1-turn recall carry). Under no-context this is the throughline:
+	// a decision it can hold onto instead of re-deciding myopically each turn. The
+	// agent chooses the plan; we only hold it. Reset at each trial.
+	r.specs["set_heading"] = toolSpec{
+		def: backend.ToolDef{Name: "set_heading", Description: "Fix a plan you will keep in mind until you change it (e.g. where you are heading and why).",
+			Parameters: json.RawMessage(`{"type":"object","properties":{"plan":{"type":"string","description":"your current plan / where you are heading"}},"required":["plan"]}`)},
+		run: func(_ int, args json.RawMessage) (string, string) {
+			var a struct{ Plan string }
+			if err := json.Unmarshal(args, &a); err != nil || strings.TrimSpace(a.Plan) == "" {
+				return "no plan given", "bad_args"
+			}
+			r.heading = strings.TrimSpace(a.Plan)
+			return "you fix your plan: " + r.heading, ""
+		},
+	}
+	r.defs = append(r.defs, r.specs["set_heading"].def)
 }
 
 func placeKey(p world.Point) string { return fmt.Sprintf("place-%d-%d", p.X, p.Y) }
@@ -345,6 +369,7 @@ func (r *Runner) Run(ctx context.Context) error {
 			// New episode: respawn, wipe context (the Khipu persists), maybe ablate.
 			r.w.Respawn()
 			r.conv = r.conv[:1]
+			r.heading, r.recalled = "", "" // fresh episode: the Khipu is the only cross-trial bridge
 			r.maybeAblate(trial)
 			r.printf("— new trial %d (context cleared; memory kept) —\n", trial)
 		} else if r.cfg.ResetEvery > 0 && (r.turn-trialStart)%r.cfg.ResetEvery == 0 {
@@ -444,6 +469,9 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	// 1-turn echo of the last deliberate retrieval: under no-context a recall's
 	// result would otherwise vanish next turn (Daniel's catch). Carry it ONE turn,
 	// then clear — working memory, not permanent.
+	if r.heading != "" { // the held plan — the throughline, shown every turn until the Wawa changes it
+		v.State = append(v.State, "Your plan: "+r.heading)
+	}
 	if carry := r.recalled; carry != "" {
 		v.State = append(v.State, "You recently recalled: "+carry)
 	}
@@ -466,6 +494,9 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 			prompt.Action{ID: "remember_here", Label: "remember this place"},
 			prompt.Action{ID: "recall_nearby", Label: "recall the places nearby"},
 			prompt.Action{ID: "recall", Label: "recall what you remember about something"})
+		if !r.cfg.NoHeading {
+			v.Actions = append(v.Actions, prompt.Action{ID: "set_heading", Label: "decide or change your plan"})
+		}
 	}
 	promptText := prompt.Assemble(v, r.rnd)
 	if !r.cfg.KeepContext {

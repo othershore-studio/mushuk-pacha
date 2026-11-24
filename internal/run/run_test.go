@@ -298,6 +298,45 @@ func TestRun_RecallCarriesOneTurn(t *testing.T) {
 	}
 }
 
+// set_heading persists across MANY turns (the throughline), unlike the 1-turn
+// recall carry — it's shown every turn until the Wawa changes it.
+func TestRun_HeadingPersists(t *testing.T) {
+	srv := lcpptest.NewServerScript(
+		toolSSE("1", "set_heading", `{"plan":"head east to the far shore"}`), // cognitive
+		toolSSE("2", "move", `{"direction":"east"}`),                          // ends turn 1
+		toolSSE("3", "move", `{"direction":"east"}`),                          // turn 2
+		toolSSE("4", "move", `{"direction":"south"}`),                         // turn 3
+	)
+	defer srv.Close()
+	be := backend.New(srv.URL, backend.WithHTTPClient(&http.Client{}))
+
+	dir := t.TempDir()
+	r, err := run.New(be, run.Config{Seed: 1, Trials: 1, MaxTurns: 3, WorldTmpl: world.BigIsland, Dir: dir, Quiet: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+
+	withPlan := 0
+	for _, ln := range strings.Split(strings.TrimSpace(readFile(t, filepath.Join(dir, "trace.jsonl"))), "\n") {
+		var rec struct {
+			Percept *struct {
+				Prompt string `json:"prompt"`
+			} `json:"percept"`
+		}
+		_ = json.Unmarshal([]byte(ln), &rec)
+		if rec.Percept != nil && strings.Contains(rec.Percept.Prompt, "Your plan: head east to the far shore") {
+			withPlan++
+		}
+	}
+	if withPlan < 2 {
+		t.Errorf("the plan should persist across multiple turns (got %d), not a 1-turn echo", withPlan)
+	}
+}
+
 // The Khipu-off control offers no memory tools (context-only).
 func TestRun_KhipuOff(t *testing.T) {
 	srv := lcpptest.NewServerScript(toolSSE("m", "move", `{"direction":"east"}`))

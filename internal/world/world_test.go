@@ -311,6 +311,25 @@ func TestClue_Read(t *testing.T) {
 	}
 }
 
+// Read-once: after reading a clue, the read option disappears and a re-read
+// yields no new text — the cell stops being an attractor sink.
+func TestClue_ReadOnce(t *testing.T) {
+	w, _ := world.Parse("~~~~\n~@c~\n~~~~")
+	w.SetClues([]string{"go to the far shore"})
+	w.Apply("move_east") // onto the clue
+	o1 := w.Apply("read")
+	if !o1.OK || !strings.Contains(o1.Desc, "far shore") {
+		t.Fatalf("first read should give the text: %+v", o1)
+	}
+	if hasAction(w.View(), "read") {
+		t.Error("after reading, 'read' should no longer be offered (de-sinked)")
+	}
+	o2 := w.Apply("read")
+	if o2.OK || o2.Flag != "already_read" {
+		t.Errorf("a re-read should be refused as already_read: %+v", o2)
+	}
+}
+
 // Entering a spider bites (energy) and sets the breadcrumb's "why" for the next
 // view; a subsequent move clears it (a 1-turn echo).
 func TestSpider_BiteAndBreadcrumb(t *testing.T) {

@@ -133,6 +133,7 @@ type World struct {
 	restsSinceProgress int // consecutive rests without reaching a new cell (diminishing rest)
 	initial     [][]Tile         // snapshot of the starting grid (restored each trial — consumed food etc. return)
 	clues       map[Point]string // text held by Clue cells (set via SetClues)
+	readClues   map[Point]bool   // clues already read THIS trial (read-once → not a re-read sink)
 	cluePos     []Point          // clue cells in reading order (for SetClues)
 	recentEvent string           // the last salient event, shown ONCE in the next breadcrumb ("escaping a spider")
 }
@@ -185,7 +186,7 @@ func Parse(template string) (*World, error) {
 			w = n
 		}
 	}
-	wd := &World{w: w, h: len(lines), visited: map[Point]bool{}, clues: map[Point]string{}}
+	wd := &World{w: w, h: len(lines), visited: map[Point]bool{}, clues: map[Point]string{}, readClues: map[Point]bool{}}
 	wd.tiles = make([][]Tile, wd.h)
 	start := Point{-1, -1}
 	for y, ln := range lines {
@@ -300,6 +301,7 @@ func (wd *World) Respawn() {
 	wd.energy = MaxEnergy
 	wd.restsSinceProgress = 0
 	wd.recentEvent = ""
+	wd.readClues = map[Point]bool{} // clues are re-readable once per trial
 	wd.tiles = cloneTiles(wd.initial) // consumed food etc. return — trials are comparable
 }
 
@@ -365,8 +367,9 @@ func (wd *World) View() prompt.View {
 	if wd.tileAt(wd.pos) == Food {
 		v.Actions = append(v.Actions, prompt.Action{ID: "eat", Label: "eat"})
 	}
-	// Standing on a clue → the chance to read it (free; the content is only kept if recorded).
-	if wd.tileAt(wd.pos) == Clue {
+	// Standing on an UNREAD clue → the chance to read it (free; content kept only if
+	// recorded). Once read, the option disappears — the cell is no longer a draw.
+	if wd.tileAt(wd.pos) == Clue && !wd.readClues[wd.pos] {
 		v.Actions = append(v.Actions, prompt.Action{ID: "read", Label: "read the markings"})
 	}
 	// Rest is always available (how the Wawa recovers — effect discovered, not told).
@@ -463,10 +466,15 @@ func (wd *World) Apply(actionID string) Outcome {
 		wd.tiles[wd.pos.Y][wd.pos.X] = Ground // consumed
 		return Outcome{OK: true, Desc: "you eat; you feel restored. " + wd.energyBand()}
 	case "read":
-		if txt, ok := wd.clues[wd.pos]; ok { // free, non-consuming — but with no context, only recording keeps it
-			return Outcome{OK: true, Desc: "the markings read: \"" + txt + "\""}
+		txt, ok := wd.clues[wd.pos]
+		if !ok {
+			return Outcome{Desc: "there is nothing to read here", Flag: "nothing_here"}
 		}
-		return Outcome{Desc: "there is nothing to read here", Flag: "nothing_here"}
+		if wd.readClues[wd.pos] { // read-once: no new info on a re-read → the cell stops being an attractor sink
+			return Outcome{Desc: "you have already read these markings", Flag: "already_read"}
+		}
+		wd.readClues[wd.pos] = true
+		return Outcome{OK: true, Desc: "the markings read: \"" + txt + "\""}
 	}
 
 	d, ok := strings.CutPrefix(actionID, "move_")
