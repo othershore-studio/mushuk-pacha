@@ -205,8 +205,27 @@ func (r *Runner) buildTools() {
 	}
 	r.defs = append(r.defs, r.specs["read"].def)
 
+	// set_heading — the Wawa commits to a plan/intent that PERSISTS across turns
+	// (the throughline no-context strips). It is navigation scaffold, NOT memory, so
+	// it stays on even under -khipu-off (so the A/B isolates the Khipu cleanly).
+	if !r.cfg.NoHeading {
+		r.specs["set_heading"] = toolSpec{
+			def: backend.ToolDef{Name: "set_heading", Description: "Fix a plan you will keep in mind until you change it (e.g. where you are heading and why).",
+				Parameters: json.RawMessage(`{"type":"object","properties":{"plan":{"type":"string","description":"your current plan / where you are heading"}},"required":["plan"]}`)},
+			run: func(_ int, args json.RawMessage) (string, string) {
+				var a struct{ Plan string }
+				if err := json.Unmarshal(args, &a); err != nil || strings.TrimSpace(a.Plan) == "" {
+					return "no plan given", "bad_args"
+				}
+				r.heading = strings.TrimSpace(a.Plan)
+				return "you fix your plan: " + r.heading, ""
+			},
+		}
+		r.defs = append(r.defs, r.specs["set_heading"].def)
+	}
+
 	if r.cfg.KhipuOff {
-		return // A/B control: no memory at all (context-only)
+		return // A/B control: no Khipu memory (but keep heading/nudge/gradient scaffold)
 	}
 
 	// Place-centric memory (free, intra-turn). The engine owns the KEY (the cell's
@@ -269,28 +288,6 @@ func (r *Runner) buildTools() {
 		},
 	}
 	r.defs = append(r.defs, r.specs["remember_here"].def, r.specs["recall_nearby"].def, r.specs["recall"].def)
-
-	if r.cfg.NoHeading {
-		return // run de-sink alone (no held-heading) for clean attribution
-	}
-
-	// set_heading — the Wawa commits to a plan/intent that PERSISTS across turns
-	// (unlike the 1-turn recall carry). Under no-context this is the throughline:
-	// a decision it can hold onto instead of re-deciding myopically each turn. The
-	// agent chooses the plan; we only hold it. Reset at each trial.
-	r.specs["set_heading"] = toolSpec{
-		def: backend.ToolDef{Name: "set_heading", Description: "Fix a plan you will keep in mind until you change it (e.g. where you are heading and why).",
-			Parameters: json.RawMessage(`{"type":"object","properties":{"plan":{"type":"string","description":"your current plan / where you are heading"}},"required":["plan"]}`)},
-		run: func(_ int, args json.RawMessage) (string, string) {
-			var a struct{ Plan string }
-			if err := json.Unmarshal(args, &a); err != nil || strings.TrimSpace(a.Plan) == "" {
-				return "no plan given", "bad_args"
-			}
-			r.heading = strings.TrimSpace(a.Plan)
-			return "you fix your plan: " + r.heading, ""
-		},
-	}
-	r.defs = append(r.defs, r.specs["set_heading"].def)
 }
 
 func placeKey(p world.Point) string { return fmt.Sprintf("place-%d-%d", p.X, p.Y) }
@@ -509,9 +506,10 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 			prompt.Action{ID: "remember_here", Label: "remember this place"},
 			prompt.Action{ID: "recall_nearby", Label: "recall the places nearby"},
 			prompt.Action{ID: "recall", Label: "recall what you remember about something"})
-		if !r.cfg.NoHeading {
-			v.Actions = append(v.Actions, prompt.Action{ID: "set_heading", Label: "decide or change your plan"})
-		}
+	}
+	// set_heading is navigation scaffold, not memory → offered even under -khipu-off.
+	if !r.cfg.NoHeading {
+		v.Actions = append(v.Actions, prompt.Action{ID: "set_heading", Label: "decide or change your plan"})
 	}
 	promptText := prompt.Assemble(v, r.rnd)
 	if !r.cfg.KeepContext {
