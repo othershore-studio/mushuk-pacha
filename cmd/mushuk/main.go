@@ -179,6 +179,8 @@ func cmdRun(argv []string) error {
 	keepContext := fs.Bool("keep-context", false, "keep chat history across turns (old mode); default: each turn is fresh, Khipu is the only memory")
 	ablateAt := fs.Int("ablate-at", 0, "wipe the Khipu just before this trial (MIT delete-a-note); 0 = never")
 	quiet := fs.Bool("quiet", false, "suppress the live render")
+	temp := fs.Float64("temp", 0.3, "sampling temperature — the Wawa's 'character' (low = stable). Swept to study temp↔stability")
+	minP := fs.Float64("min-p", 0, "min_p sampling (0 = omit)")
 	if err := fs.Parse(argv); err != nil {
 		return err
 	}
@@ -192,7 +194,18 @@ func cmdRun(argv []string) error {
 	defer stop()
 
 	be, url := taita.FromEnv()
-	fmt.Printf("→ %s\n", url)
+	// Fix the model's sampling for reproducibility: a (temp, seed) pair fully
+	// determines a run. Seed = the master -seed (drives our RNG too). min_p omitted
+	// when 0 so the model/server default stands.
+	t := *temp
+	var mp *float64
+	if *minP > 0 {
+		mp = minP
+	}
+	be.SetSampling(&t, mp)
+	ms := int(*seed)
+	be.SetSeed(&ms)
+	fmt.Printf("→ %s  (temp %.2f, seed %d)\n", url, t, ms)
 	if _, err := be.Props(ctx); err != nil {
 		return fmt.Errorf("cannot reach the model at %s (set MUSHUK_URL): %w", url, err)
 	}
@@ -201,7 +214,7 @@ func cmdRun(argv []string) error {
 		Seed: *seed, MaxTurns: *turns, Trials: *trials, ResetEvery: *reset, CognitiveCap: *cap_,
 		TurnDelay: *delay, Dir: *dir, WorldTmpl: tmpl, Quiet: *quiet,
 		KhipuOff: *khipuOff, AblateAtTrial: *ablateAt, AutoJournal: *autoJournal, KeepContext: *keepContext,
-		NoHeading: *noHeading, Hygiene: *hygiene,
+		NoHeading: *noHeading, Hygiene: *hygiene, Temp: t,
 	})
 	if err != nil {
 		return err

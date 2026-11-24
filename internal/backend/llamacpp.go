@@ -28,6 +28,7 @@ type LlamaCppNative struct {
 	token                string
 	temperature          *float64
 	minP                 *float64
+	seed                 *int // fixed sampling seed → reproducible generations at a given temperature
 	http                 *http.Client
 	idleTimeout          time.Duration
 	lostInThoughtTimeout time.Duration
@@ -136,6 +137,14 @@ func (l *LlamaCppNative) SetSampling(temperature, minP *float64) {
 	l.mu.Unlock()
 }
 
+// SetSeed fixes the sampling seed so generations are reproducible at a given
+// temperature (nil = omit; the server picks a random seed). Safe for concurrent use.
+func (l *LlamaCppNative) SetSeed(seed *int) {
+	l.mu.Lock()
+	l.seed = seed
+	l.mu.Unlock()
+}
+
 // BaseURL returns the backend's current base URL.
 func (l *LlamaCppNative) BaseURL() string {
 	l.mu.RLock()
@@ -211,13 +220,16 @@ func (l *LlamaCppNative) ChatStream(ctx context.Context, req ChatRequest, fn fun
 	}
 	// The active connection's sampling (nil = leave it to the server/model default).
 	l.mu.RLock()
-	temp, minP := l.temperature, l.minP
+	temp, minP, seed := l.temperature, l.minP, l.seed
 	l.mu.RUnlock()
 	if temp != nil {
 		body["temperature"] = *temp
 	}
 	if minP != nil {
 		body["min_p"] = *minP
+	}
+	if seed != nil {
+		body["seed"] = *seed
 	}
 	// Watchdog against a silently dead backend: a shared-GPU image load can OOM
 	// llama-server mid-turn, after which the stream read below would block forever

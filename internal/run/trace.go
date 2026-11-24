@@ -115,8 +115,9 @@ type resolvedConfig struct {
 	URL        string `json:"url"`
 	Model      string `json:"model"`
 	NCtx       int    `json:"n_ctx"`
-	Seed       int64  `json:"seed"`
-	MaxTurns   int    `json:"max_turns"`
+	Seed       int64   `json:"seed"`
+	Temp       float64 `json:"temp"`
+	MaxTurns   int     `json:"max_turns"`
 	Trials     int    `json:"trials"`
 	ResetEvery int    `json:"reset_every"`
 	CogCap     int    `json:"cognitive_cap"`

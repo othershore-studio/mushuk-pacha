@@ -49,6 +49,7 @@ type Config struct {
 	AutoJournal   bool // the engine writes a place-node on each new cell (tests memory-UTILITY without initiative)
 	NoHeading     bool // disable the held-heading tool (run de-sink alone, for attribution)
 	Hygiene       bool // memory hygiene: fade salience between trials + honest (hazy) recall of faded places
+	Temp          float64 // sampling temperature in effect (recorded in the trace for reproducibility)
 	KeepContext   bool // keep accumulating chat history across turns (the old mode). Default false =
 	//                    "only the current information": each turn is fresh (system + senses + surfaced
 	//                    memories), so the Khipu is the SOLE thread of continuity across turns — the
@@ -720,7 +721,7 @@ func (r *Runner) noActionFlag(text string) string {
 }
 
 func (r *Runner) recordStart(ctx context.Context) {
-	cfg := &resolvedConfig{Seed: r.cfg.Seed, MaxTurns: r.cfg.MaxTurns, Trials: r.cfg.Trials, ResetEvery: r.cfg.ResetEvery,
+	cfg := &resolvedConfig{Seed: r.cfg.Seed, Temp: r.cfg.Temp, MaxTurns: r.cfg.MaxTurns, Trials: r.cfg.Trials, ResetEvery: r.cfg.ResetEvery,
 		CogCap: r.cfg.CognitiveCap, KhipuOff: r.cfg.KhipuOff, AblateAt: r.cfg.AblateAtTrial}
 	if p, err := r.be.Props(ctx); err == nil {
 		cfg.URL, cfg.NCtx = "", p.NCtx
