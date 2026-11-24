@@ -32,10 +32,12 @@ const (
 	Spire // a landmark — the natural navigation target
 	Stone // a loose object (carryable later)
 	Food  // restores energy when eaten (consumed); worth remembering when you're full
+	Clue  // bears a message you can `read` — information, useful only if recorded (no-context = gone next turn)
+	Spider // a threat: entering it bites (energy) and sets the breadcrumb "escaping a spider"
 )
 
 // fromChar maps authoring-template runes to tiles. '@' (start) is handled by Parse.
-var fromChar = map[rune]Tile{'~': Water, '.': Ground, '^': Hill, 'A': Spire, 'o': Stone, 'f': Food}
+var fromChar = map[rune]Tile{'~': Water, '.': Ground, '^': Hill, 'A': Spire, 'o': Stone, 'f': Food, 'c': Clue, 'S': Spider}
 
 // Energy model (v1): moving costs energy; at zero, movement is blocked and only
 // rest/eat remain (which is how the Wawa discovers them). rest recovers
@@ -51,6 +53,7 @@ const (
 	restGain    = 10
 	restDecay   = 4
 	minRestGain = 1
+	spiderBite  = 8 // energy lost on entering a spider cell
 )
 
 // passable reports whether the Wawa can stand on this tile.
@@ -73,13 +76,17 @@ func (t Tile) neutralDesc() string {
 		return "a loose stone"
 	case Food:
 		return "a patch of food"
+	case Clue:
+		return "a stone with markings you could read"
+	case Spider:
+		return "a large spider"
 	}
 	return "an indistinct place"
 }
 
 // glyph is the OBSERVER-facing display rune (single-width Unicode, aligns in a
 // monospace grid). Swap this table for ASCII or emoji without touching logic.
-var glyph = map[Tile]rune{Water: '~', Ground: '·', Hill: '^', Spire: '▲', Stone: '◦', Food: '*'}
+var glyph = map[Tile]rune{Water: '~', Ground: '·', Hill: '^', Spire: '▲', Stone: '◦', Food: '*', Clue: '?', Spider: 'S'}
 
 const (
 	glyphWawa    = '◉' // where the Wawa is now
@@ -125,6 +132,10 @@ type World struct {
 	target  *Point // the navigation goal, if any (observer/metric only)
 	energy  int    // the Wawa's body energy (hidden number; the Wawa feels only the band)
 	restsSinceProgress int // consecutive rests without reaching a new cell (diminishing rest)
+	initial     [][]Tile         // snapshot of the starting grid (restored each trial — consumed food etc. return)
+	clues       map[Point]string // text held by Clue cells (set via SetClues)
+	cluePos     []Point          // clue cells in reading order (for SetClues)
+	recentEvent string           // the last salient event, shown ONCE in the next breadcrumb ("escaping a spider")
 }
 
 // DefaultIsland is a small, hand-authored world: water border, a hill and a
@@ -140,15 +151,21 @@ const DefaultIsland = `~~~~~~~
 // Open interior (guaranteed connected) with a few water blobs for mild structure;
 // the Wawa (@) starts top-left, the tall stone (A, target) is the far corner.
 const BigIsland = `~~~~~~~~~~~~~~~
-~@............~
+~@...c........~
 ~.......f.....~
 ~....~~~......~
 ~....~~~~~....~
 ~.....~~......~
-~...f.........~
+~...f....S....~
 ~............A~
 ~~~~~~~~~~~~~~~`
-// (each row is 15 runes wide; interior 13×7, start (1,1), target (13,7))
+// (15 runes wide; interior 13×7; start (1,1), target (13,7), clue (5,1),
+//  food (8,2)+(4,6), spider (9,6))
+
+// BigIslandClues are assigned (reading order) to the clue cells of BigIsland.
+// The clue is goal-relevant — information that only pays if the Wawa records it
+// (no-context → gone next turn).
+var BigIslandClues = []string{"the tall stone you seek lies far to the east, and to the south."}
 
 // Parse builds a World from a drawn template. Recognized runes: ~ water, . open
 // ground, ^ higher ground, A a tall stone (set as the target), o a loose stone,
@@ -166,7 +183,7 @@ func Parse(template string) (*World, error) {
 			w = n
 		}
 	}
-	wd := &World{w: w, h: len(lines), visited: map[Point]bool{}}
+	wd := &World{w: w, h: len(lines), visited: map[Point]bool{}, clues: map[Point]string{}}
 	wd.tiles = make([][]Tile, wd.h)
 	start := Point{-1, -1}
 	for y, ln := range lines {
@@ -192,6 +209,9 @@ func Parse(template string) (*World, error) {
 				p := Point{x, y}
 				wd.target = &p
 			}
+			if t == Clue {
+				wd.cluePos = append(wd.cluePos, Point{x, y})
+			}
 		}
 	}
 	if start.X < 0 {
@@ -212,7 +232,45 @@ func Parse(template string) (*World, error) {
 	wd.start = start
 	wd.visited[start] = true
 	wd.energy = MaxEnergy
+	wd.initial = cloneTiles(wd.tiles) // snapshot so each trial starts from the same world
 	return wd, nil
+}
+
+func cloneTiles(t [][]Tile) [][]Tile {
+	out := make([][]Tile, len(t))
+	for i := range t {
+		out[i] = append([]Tile(nil), t[i]...)
+	}
+	return out
+}
+
+// SetClues assigns texts to the Clue cells in reading order (extra texts and
+// extra cells are ignored). Call after Parse for a world with clues.
+func (wd *World) SetClues(texts []string) {
+	for i, p := range wd.cluePos {
+		if i < len(texts) {
+			wd.clues[p] = texts[i]
+		}
+	}
+}
+
+// Neighbors reports the four adjacent cells (for the run's directional recall),
+// with their in-bounds flag. It carries no tile info — knowing what's there is
+// the Khipu's job, not a free preview.
+type Neighbor struct {
+	Dir string
+	P   Point
+}
+
+func (wd *World) Neighbors() []Neighbor {
+	out := make([]Neighbor, 0, len(dirs))
+	for _, d := range dirs {
+		p := Point{wd.pos.X + d.dx, wd.pos.Y + d.dy}
+		if wd.inBounds(p.X, p.Y) {
+			out = append(out, Neighbor{d.name, p})
+		}
+	}
+	return out
 }
 
 // energyBand is the qualitative sense the Wawa is given (never the number).
@@ -239,6 +297,8 @@ func (wd *World) Respawn() {
 	wd.visited = map[Point]bool{wd.start: true}
 	wd.energy = MaxEnergy
 	wd.restsSinceProgress = 0
+	wd.recentEvent = ""
+	wd.tiles = cloneTiles(wd.initial) // consumed food etc. return — trials are comparable
 }
 
 // Energy reports the hidden energy number (for the trace's ground truth; never
@@ -278,9 +338,13 @@ func (wd *World) AtTarget() bool { return wd.target != nil && wd.pos == *wd.targ
 // the direction arrived from, and the available MOVE actions (cognitive tools are
 // standing, added elsewhere). Deterministic; the menu is shuffled downstream.
 func (wd *World) View() prompt.View {
+	came := wd.came
+	if came != "" && wd.recentEvent != "" { // the breadcrumb's "why" — a 1-turn echo of the last salient event
+		came += ", " + wd.recentEvent
+	}
 	v := prompt.View{
 		Here:     wd.tileAt(wd.pos).neutralDesc(),
-		CameFrom: wd.came,
+		CameFrom: came,
 		State:    []string{wd.energyBand()},
 	}
 	canMove := wd.energy > 0
@@ -298,6 +362,10 @@ func (wd *World) View() prompt.View {
 	// Standing on food → the chance to eat.
 	if wd.tileAt(wd.pos) == Food {
 		v.Actions = append(v.Actions, prompt.Action{ID: "eat", Label: "eat"})
+	}
+	// Standing on a clue → the chance to read it (free; the content is only kept if recorded).
+	if wd.tileAt(wd.pos) == Clue {
+		v.Actions = append(v.Actions, prompt.Action{ID: "read", Label: "read the markings"})
 	}
 	// Rest is always available (how the Wawa recovers — effect discovered, not told).
 	v.Actions = append(v.Actions, prompt.Action{ID: "rest", Label: "rest"})
@@ -341,6 +409,11 @@ func (wd *World) Apply(actionID string) Outcome {
 		wd.energy = min(MaxEnergy, wd.energy+foodGain)
 		wd.tiles[wd.pos.Y][wd.pos.X] = Ground // consumed
 		return Outcome{OK: true, Desc: "you eat; you feel restored. " + wd.energyBand()}
+	case "read":
+		if txt, ok := wd.clues[wd.pos]; ok { // free, non-consuming — but with no context, only recording keeps it
+			return Outcome{OK: true, Desc: "the markings read: \"" + txt + "\""}
+		}
+		return Outcome{Desc: "there is nothing to read here", Flag: "nothing_here"}
 	}
 
 	d, ok := strings.CutPrefix(actionID, "move_")
@@ -364,11 +437,18 @@ func (wd *World) Apply(actionID string) Outcome {
 	if !wd.inBounds(nx, ny) || !wd.tiles[ny][nx].passable() {
 		return Outcome{Desc: "there is water that way; you cannot go", Flag: "blocked"}
 	}
+	wd.recentEvent = "" // a move clears last turn's breadcrumb event (1-turn echo)...
 	dest := Point{nx, ny}
 	revisit := wd.visited[dest]
 	wd.pos = dest
 	wd.came = opposite(d)
 	wd.visited[dest] = true
+
+	if wd.tiles[ny][nx] == Spider { // ...and a bite sets a fresh one for next turn's breadcrumb
+		wd.energy = max(0, wd.energy-spiderBite)
+		wd.recentEvent = "escaping a spider"
+		return Outcome{OK: true, Revisit: revisit, Desc: "you move " + d + " — a large spider bites you! " + wd.energyBand()}
+	}
 	if revisit {
 		wd.energy = max(0, wd.energy-revisitCost) // re-treading is wearying (never previewed — felt only on arrival)
 		return Outcome{OK: true, Revisit: true, Desc: "you move " + d + ", but you have been here before — it is wearying"}
@@ -399,7 +479,7 @@ func (wd *World) Render() string {
 		}
 		b.WriteByte('\n')
 	}
-	fmt.Fprintf(&b, "%c you  %c goal  %c tall stone  %c higher  %c stone  %c food  %c ground  %c water  %c trail  (energy %d/%d)",
-		glyphWawa, glyphTarget, glyph[Spire], glyph[Hill], glyph[Stone], glyph[Food], glyph[Ground], glyph[Water], glyphVisited, wd.energy, MaxEnergy)
+	fmt.Fprintf(&b, "%c you  %c goal  %c tall stone  %c food  %c clue  %c spider  %c ground  %c water  %c trail  (energy %d/%d)",
+		glyphWawa, glyphTarget, glyph[Spire], glyph[Food], glyph[Clue], glyph[Spider], glyph[Ground], glyph[Water], glyphVisited, wd.energy, MaxEnergy)
 	return b.String()
 }

@@ -107,6 +107,9 @@ func New(be backend.Backend, cfg Config) (*Runner, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cfg.WorldTmpl == world.BigIsland {
+		w.SetClues(world.BigIslandClues)
+	}
 	if err := os.MkdirAll(cfg.Dir, 0o755); err != nil {
 		return nil, err
 	}
@@ -175,25 +178,60 @@ func (r *Runner) buildTools() {
 		r.defs = append(r.defs, spec.def)
 	}
 
+	// read — a clue's text (free, intra-turn, no energy). Available regardless of
+	// memory: reading is perception; keeping what you read is what needs memory.
+	emptyObj := json.RawMessage(`{"type":"object","properties":{}}`)
+	r.specs["read"] = toolSpec{
+		def: backend.ToolDef{Name: "read", Description: "Read the markings here.", Parameters: emptyObj},
+		run: func(_ int, _ json.RawMessage) (string, string) { o := r.w.Apply("read"); return o.Desc, o.Flag },
+	}
+	r.defs = append(r.defs, r.specs["read"].def)
+
 	if r.cfg.KhipuOff {
-		return // A/B control: no memory tools at all (context-only)
+		return // A/B control: no memory at all (context-only)
 	}
 
-	// The cognitive tools: the Khipu five (free, intra-turn).
-	for _, t := range khipu.Tools(r.k) {
-		t := t
-		r.specs[t.Name] = toolSpec{
-			def: backend.ToolDef{Name: t.Name, Description: t.Description, Parameters: t.Schema},
-			run: func(turn int, args json.RawMessage) (string, string) {
-				res, err := t.Invoke(turn, args)
-				if err != nil {
-					return "you cannot do that: " + err.Error(), "tool_error"
-				}
-				return res, ""
-			},
-		}
-		r.defs = append(r.defs, backend.ToolDef{Name: t.Name, Description: t.Description, Parameters: t.Schema})
+	// Place-centric memory (free, intra-turn). The engine owns the KEY (the cell's
+	// position), the agent provides the NOTE — so auto-journal and agent notes share
+	// keys and recall_nearby finds both. This is memory shaped for navigation: note
+	// here, recall what's around before moving.
+	r.specs["remember_here"] = toolSpec{
+		def: backend.ToolDef{Name: "remember_here", Description: "Note something about this place, to recall later.",
+			Parameters: json.RawMessage(`{"type":"object","properties":{"note":{"type":"string","description":"what to remember about here"}},"required":["note"]}`)},
+		run: func(turn int, args json.RawMessage) (string, string) {
+			var a struct{ Note string }
+			if err := json.Unmarshal(args, &a); err != nil || strings.TrimSpace(a.Note) == "" {
+				return "there is nothing to note", "bad_args"
+			}
+			r.k.Remember(turn, placeKey(r.w.Pos()), a.Note, []string{"place"})
+			return "you note this place", ""
+		},
 	}
+	r.specs["recall_nearby"] = toolSpec{
+		def: backend.ToolDef{Name: "recall_nearby", Description: "Recall what you know about the places next to you.", Parameters: emptyObj},
+		run: func(turn int, _ json.RawMessage) (string, string) { return r.recallNearby(turn), "" },
+	}
+	r.defs = append(r.defs, r.specs["remember_here"].def, r.specs["recall_nearby"].def)
+}
+
+func placeKey(p world.Point) string { return fmt.Sprintf("place-%d-%d", p.X, p.Y) }
+
+// recallNearby returns what the Khipu holds about each adjacent cell (agent-
+// initiated directional recall — memory-sourced, NOT a free preview of the world).
+func (r *Runner) recallNearby(turn int) string {
+	var lines, hit []string
+	for _, n := range r.w.Neighbors() {
+		if node, ok := r.k.Get(placeKey(n.P)); ok {
+			lines = append(lines, n.Dir+": you have been there — "+node.Description)
+			hit = append(hit, placeKey(n.P))
+		} else {
+			lines = append(lines, n.Dir+": you do not recall anything that way")
+		}
+	}
+	if len(hit) > 0 {
+		r.k.Touch(turn, hit...)
+	}
+	return strings.Join(lines, "\n")
 }
 
 // Close flushes logs and snapshots the Khipu.
@@ -371,8 +409,8 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 		// a hidden tool). These are cognitive (free, intra-turn): choosing one does
 		// not end the turn.
 		v.Actions = append(v.Actions,
-			prompt.Action{ID: "remember", Label: "remember this place"},
-			prompt.Action{ID: "recall", Label: "recall a place"})
+			prompt.Action{ID: "remember_here", Label: "remember this place"},
+			prompt.Action{ID: "recall_nearby", Label: "recall the places nearby"})
 	}
 	promptText := prompt.Assemble(v, r.rnd)
 	if !r.cfg.KeepContext {
@@ -490,7 +528,7 @@ func (r *Runner) journalPlace() {
 			tags = append(tags, s.Dir, featureTag(s.Desc))
 		}
 	}
-	r.k.Remember(r.turn, fmt.Sprintf("place-%d-%d", p.X, p.Y), desc.String(), tags)
+	r.k.Remember(r.turn, placeKey(p), desc.String(), tags)
 }
 
 // featureTag slugs a neutral description into a cue token ("a tall stone" → "tall-stone").

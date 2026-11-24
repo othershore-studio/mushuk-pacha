@@ -172,6 +172,38 @@ func TestRun_AutoJournal(t *testing.T) {
 	}
 }
 
+// recall_nearby returns, per adjacent cell, what the Khipu holds — "you have been
+// there" for a journaled neighbor, "you do not recall" otherwise (directional,
+// memory-sourced, agent-initiated). Here auto-journal fills the map as it moves.
+func TestRun_RecallNearby(t *testing.T) {
+	srv := lcpptest.NewServerScript(
+		toolSSE("1", "move", `{"direction":"east"}`),   // (1,1)→(2,1) journaled
+		toolSSE("2", "move", `{"direction":"east"}`),   // (2,1)→(3,1) journaled
+		toolSSE("3", "recall_nearby", `{}`),            // at (3,1): west journaled, east not
+		toolSSE("4", "move", `{"direction":"east"}`),   // then move (ends the turn)
+	)
+	defer srv.Close()
+	be := backend.New(srv.URL, backend.WithHTTPClient(&http.Client{}))
+
+	dir := t.TempDir()
+	r, err := run.New(be, run.Config{Seed: 1, Trials: 1, MaxTurns: 4, AutoJournal: true, Dir: dir, Quiet: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+
+	trace := readFile(t, filepath.Join(dir, "trace.jsonl"))
+	if !strings.Contains(trace, `"recall_nearby"`) {
+		t.Fatalf("recall_nearby should appear as an act:\n%s", trace)
+	}
+	if !strings.Contains(trace, "you have been there") || !strings.Contains(trace, "you do not recall") {
+		t.Errorf("recall_nearby should report known + unknown neighbors:\n%s", trace)
+	}
+}
+
 // The Khipu-off control offers no memory tools (context-only).
 func TestRun_KhipuOff(t *testing.T) {
 	srv := lcpptest.NewServerScript(toolSSE("m", "move", `{"direction":"east"}`))

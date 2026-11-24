@@ -264,6 +264,43 @@ func TestRestDiminishesAndRefreshes(t *testing.T) {
 	}
 }
 
+// A clue can be read (its text), and reading is free (no energy) and offered in
+// the menu while standing on it.
+func TestClue_Read(t *testing.T) {
+	w, _ := world.Parse("~~~~\n~@c~\n~~~~")
+	w.SetClues([]string{"the goal lies east"})
+	w.Apply("move_east") // onto the clue
+	if !hasAction(w.View(), "read") {
+		t.Error("standing on a clue should offer read")
+	}
+	e := w.Energy()
+	o := w.Apply("read")
+	if !o.OK || !strings.Contains(o.Desc, "the goal lies east") {
+		t.Errorf("read should surface the clue text: %+v", o)
+	}
+	if w.Energy() != e {
+		t.Errorf("reading should cost no energy (%d → %d)", e, w.Energy())
+	}
+}
+
+// Entering a spider bites (energy) and sets the breadcrumb's "why" for the next
+// view; a subsequent move clears it (a 1-turn echo).
+func TestSpider_BiteAndBreadcrumb(t *testing.T) {
+	w, _ := world.Parse("~~~~\n~@S~\n~~~~")
+	e := w.Energy()
+	o := w.Apply("move_east") // onto the spider
+	if !o.OK || !strings.Contains(o.Desc, "spider") || w.Energy() >= e {
+		t.Fatalf("entering a spider should bite (energy down) + mention it: %+v (energy %d→%d)", o, e, w.Energy())
+	}
+	if cf := w.View().CameFrom; !strings.Contains(cf, "escaping a spider") {
+		t.Errorf("breadcrumb should carry the why after a bite, got %q", cf)
+	}
+	w.Apply("move_west") // flee
+	if cf := w.View().CameFrom; strings.Contains(cf, "spider") {
+		t.Errorf("the spider breadcrumb should be a 1-turn echo (cleared after a move), got %q", cf)
+	}
+}
+
 func hasAction(v prompt.View, id string) bool {
 	for _, a := range v.Actions {
 		if a.ID == id {
