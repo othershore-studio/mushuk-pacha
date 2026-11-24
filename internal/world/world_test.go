@@ -233,11 +233,13 @@ func TestRevisitPenalty(t *testing.T) {
 		t.Error("returning to the start cell should be flagged a revisit")
 	}
 	if !strings.Contains(o.Desc, "been here before") {
-		t.Errorf("revisit should say so: %q", o.Desc)
+		t.Errorf("revisit should carry the wearying signal: %q", o.Desc)
 	}
+	// Decoupled from energy: a revisit costs the SAME energy as a fresh step —
+	// the penalty is the signal + the turn, not an extra drain (no death-spiral).
 	fresh, reworn := e0-e1, e1-e2
-	if reworn <= fresh {
-		t.Errorf("a revisit (%d energy) should cost more than a fresh step (%d)", reworn, fresh)
+	if reworn != fresh {
+		t.Errorf("revisit energy (%d) should equal a fresh step (%d) — decoupled", reworn, fresh)
 	}
 }
 

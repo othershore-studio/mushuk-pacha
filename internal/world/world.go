@@ -45,7 +45,6 @@ var fromChar = map[rune]Tile{'~': Water, '.': Ground, '^': Hill, 'A': Spire, 'o'
 const (
 	MaxEnergy = 30
 	moveCost  = 1
-	revisitCost = 3 // re-treading barren ground is wearying (the selection pressure for a map)
 	foodGain    = 15
 	// Rest diminishes with consecutive use and refreshes only on reaching a NEW
 	// cell — closing the infinite-rest escape and coupling sustainability to
@@ -453,7 +452,11 @@ func (wd *World) Apply(actionID string) Outcome {
 		return Outcome{OK: true, Revisit: revisit, Desc: "you move " + d + " — a large spider bites you! " + wd.energyBand()}
 	}
 	if revisit {
-		wd.energy = max(0, wd.energy-revisitCost) // re-treading is wearying (never previewed — felt only on arrival)
+		// Decoupled from energy (2026-11-24): a revisit costs the same energy as any
+		// move — the penalty is the "wearying" SIGNAL + the turn spent, not an energy
+		// drain. (The old extra drain fed a revisit→rest death-spiral.) Energy is now
+		// purely the survival loop; efficiency pressure is informational.
+		wd.energy = max(0, wd.energy-moveCost)
 		return Outcome{OK: true, Revisit: true, Desc: "you move " + d + ", but you have been here before — it is wearying"}
 	}
 	wd.energy = max(0, wd.energy-moveCost)
