@@ -1,0 +1,281 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Package world is the seeded, deterministic grid the Wawa moves through — pure
+// Go, no model. It produces a prompt.View (the agent's local, egocentric,
+// neutral slice — never the full map) and adjudicates a chosen action. The full
+// Unicode map (Render) is OBSERVER-facing only: it is how *we* watch a run, never
+// shown to the Wawa, because the agent must build its map in the Khipu (that is
+// the spatial-memory capability the navigation experiment ablates).
+//
+// A world is authored by drawing it as a text template (see Parse); the tile
+// TYPES are the model, and a separate glyph legend maps type→display, so the
+// representation is swappable (ASCII / Unicode / emoji-for-the-viewer) without
+// touching world logic.
+package world
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/othershore-studio/mushuk-pacha/internal/prompt"
+)
+
+// Tile is a kind of cell. The type is the model; glyphs and prose are mappings.
+type Tile uint8
+
+const (
+	Water Tile = iota // impassable; the island's edge
+	Ground
+	Hill
+	Spire // a landmark — the natural navigation target
+	Stone // a loose object (carryable later)
+)
+
+// fromChar maps authoring-template runes to tiles. '@' (start) is handled by Parse.
+var fromChar = map[rune]Tile{'~': Water, '.': Ground, '^': Hill, 'A': Spire, 'o': Stone}
+
+// passable reports whether the Wawa can stand on this tile.
+func (t Tile) passable() bool { return t != Water }
+
+// neutralDesc is the AGENT-facing description: neutral English, low-association,
+// no culture/biome words (no "tower"/"temple"/"desert"). The identity-neutrality
+// rule applies here because this text goes into the prompt.
+func (t Tile) neutralDesc() string {
+	switch t {
+	case Water:
+		return "water"
+	case Ground:
+		return "open ground"
+	case Hill:
+		return "higher ground"
+	case Spire:
+		return "a tall stone"
+	case Stone:
+		return "a loose stone"
+	}
+	return "an indistinct place"
+}
+
+// glyph is the OBSERVER-facing display rune (single-width Unicode, aligns in a
+// monospace grid). Swap this table for ASCII or emoji without touching logic.
+var glyph = map[Tile]rune{Water: '~', Ground: '·', Hill: '^', Spire: '▲', Stone: '◦'}
+
+const (
+	glyphWawa    = '◉' // where the Wawa is now
+	glyphVisited = '∘' // open ground the Wawa has stepped on
+	glyphTarget  = '◇' // the navigation goal (observer only)
+)
+
+// Point is a grid coordinate (x = column, y = row; y grows downward).
+type Point struct{ X, Y int }
+
+type dir struct {
+	name   string
+	dx, dy int
+}
+
+// dirs is the FIXED order the world offers neighbors in; the prompt assembler
+// shuffles the menu, so the world must be stable (reproducibility lives in one
+// place).
+var dirs = []dir{{"north", 0, -1}, {"east", 1, 0}, {"south", 0, 1}, {"west", -1, 0}}
+
+func opposite(name string) string {
+	switch name {
+	case "north":
+		return "south"
+	case "south":
+		return "north"
+	case "east":
+		return "west"
+	case "west":
+		return "east"
+	}
+	return ""
+}
+
+// World is a grid plus the Wawa's position and trail. Deterministic: no RNG here.
+type World struct {
+	w, h    int
+	tiles   [][]Tile
+	pos     Point
+	came    string // direction the Wawa arrived from; "" on the first turn
+	visited map[Point]bool
+	target  *Point // the navigation goal, if any (observer/metric only)
+}
+
+// DefaultIsland is a small, hand-authored world: water border, a hill and a
+// tall stone (the target) inland, a loose stone, the Wawa (@) at the start.
+const DefaultIsland = `~~~~~~~
+~@.^..~
+~.....~
+~o..A.~
+~~~~~~~`
+
+// Parse builds a World from a drawn template. Recognized runes: ~ water, . open
+// ground, ^ higher ground, A a tall stone (set as the target), o a loose stone,
+// @ the Wawa's start (stands on open ground). Lines may differ in length; the
+// width is the longest line (short lines pad with water). The target defaults to
+// the Spire when present.
+func Parse(template string) (*World, error) {
+	lines := strings.Split(strings.Trim(template, "\n"), "\n")
+	if len(lines) == 0 {
+		return nil, fmt.Errorf("world: empty template")
+	}
+	w := 0
+	for _, ln := range lines {
+		if n := len([]rune(ln)); n > w {
+			w = n
+		}
+	}
+	wd := &World{w: w, h: len(lines), visited: map[Point]bool{}}
+	wd.tiles = make([][]Tile, wd.h)
+	start := Point{-1, -1}
+	for y, ln := range lines {
+		wd.tiles[y] = make([]Tile, w)
+		runes := []rune(ln)
+		for x := 0; x < w; x++ {
+			if x >= len(runes) {
+				wd.tiles[y][x] = Water
+				continue
+			}
+			r := runes[x]
+			if r == '@' {
+				wd.tiles[y][x] = Ground
+				start = Point{x, y}
+				continue
+			}
+			t, ok := fromChar[r]
+			if !ok {
+				return nil, fmt.Errorf("world: unknown tile %q at (%d,%d)", r, x, y)
+			}
+			wd.tiles[y][x] = t
+			if t == Spire && wd.target == nil {
+				p := Point{x, y}
+				wd.target = &p
+			}
+		}
+	}
+	if start.X < 0 {
+		// No '@' — start on the first open ground.
+		for y := 0; y < wd.h && start.X < 0; y++ {
+			for x := 0; x < w; x++ {
+				if wd.tiles[y][x] == Ground {
+					start = Point{x, y}
+					break
+				}
+			}
+		}
+	}
+	if start.X < 0 {
+		return nil, fmt.Errorf("world: no ground for the Wawa to start on")
+	}
+	wd.pos = start
+	wd.visited[start] = true
+	return wd, nil
+}
+
+func (wd *World) inBounds(x, y int) bool { return x >= 0 && x < wd.w && y >= 0 && y < wd.h }
+
+func (wd *World) tileAt(p Point) Tile { return wd.tiles[p.Y][p.X] }
+
+// Pos reports the Wawa's current cell (for the trace's engine ground-truth).
+func (wd *World) Pos() Point { return wd.pos }
+
+// Target reports the navigation goal, if any (observer/metric only — never told
+// to the agent as a location).
+func (wd *World) Target() (Point, bool) {
+	if wd.target == nil {
+		return Point{}, false
+	}
+	return *wd.target, true
+}
+
+// AtTarget reports whether the Wawa has reached the goal.
+func (wd *World) AtTarget() bool { return wd.target != nil && wd.pos == *wd.target }
+
+// View returns the agent's local, egocentric, neutral slice: the current cell,
+// what is visible in each in-bounds direction (local only — never the full map),
+// the direction arrived from, and the available MOVE actions (cognitive tools are
+// standing, added elsewhere). Deterministic; the menu is shuffled downstream.
+func (wd *World) View() prompt.View {
+	v := prompt.View{
+		Here:     wd.tileAt(wd.pos).neutralDesc(),
+		CameFrom: wd.came,
+	}
+	for _, d := range dirs {
+		nx, ny := wd.pos.X+d.dx, wd.pos.Y+d.dy
+		if !wd.inBounds(nx, ny) {
+			continue
+		}
+		nt := wd.tiles[ny][nx]
+		v.Sights = append(v.Sights, prompt.Sight{Dir: d.name, Desc: nt.neutralDesc()})
+		if nt.passable() {
+			v.Actions = append(v.Actions, prompt.Action{ID: "move_" + d.name, Label: "move " + d.name})
+		}
+	}
+	return v
+}
+
+// Outcome is the adjudication of one action. Flag names a failure for the trace
+// (world-integrity + the agency-gap flags): "blocked" (tried an impassable/edge
+// move), "unknown_action" (a hallucinated action the world doesn't offer).
+type Outcome struct {
+	OK   bool
+	Desc string // neutral, agent-facing
+	Flag string
+}
+
+// Apply adjudicates an action id ("move_<dir>"). An impossible or hallucinated
+// action is rejected coherently and tagged — never silently accepted.
+func (wd *World) Apply(actionID string) Outcome {
+	d, ok := strings.CutPrefix(actionID, "move_")
+	if !ok {
+		return Outcome{Desc: "you cannot do that here", Flag: "unknown_action"}
+	}
+	var dd *dir
+	for i := range dirs {
+		if dirs[i].name == d {
+			dd = &dirs[i]
+			break
+		}
+	}
+	if dd == nil {
+		return Outcome{Desc: "that is not a way you can go", Flag: "unknown_action"}
+	}
+	nx, ny := wd.pos.X+dd.dx, wd.pos.Y+dd.dy
+	if !wd.inBounds(nx, ny) || !wd.tiles[ny][nx].passable() {
+		return Outcome{Desc: "there is water that way; you cannot go", Flag: "blocked"}
+	}
+	wd.pos = Point{nx, ny}
+	wd.came = opposite(d)
+	wd.visited[wd.pos] = true
+	return Outcome{OK: true, Desc: "you move " + d}
+}
+
+// Render draws the OBSERVER god's-eye map (never shown to the Wawa): the grid in
+// glyphs, with the Wawa, its trail, and the goal overlaid, plus a legend.
+// Deterministic for a given state.
+func (wd *World) Render() string {
+	var b strings.Builder
+	for y := 0; y < wd.h; y++ {
+		for x := 0; x < wd.w; x++ {
+			p := Point{x, y}
+			switch {
+			case p == wd.pos:
+				b.WriteRune(glyphWawa)
+			case wd.target != nil && p == *wd.target:
+				b.WriteRune(glyphTarget)
+			case wd.visited[p] && wd.tiles[y][x] == Ground:
+				b.WriteRune(glyphVisited)
+			default:
+				b.WriteRune(glyph[wd.tiles[y][x]])
+			}
+		}
+		b.WriteByte('\n')
+	}
+	fmt.Fprintf(&b, "%c you  %c goal  %c tall stone  %c higher ground  %c loose stone  %c open ground  %c water  %c trail",
+		glyphWawa, glyphTarget, glyph[Spire], glyph[Hill], glyph[Stone], glyph[Ground], glyph[Water], glyphVisited)
+	return b.String()
+}
