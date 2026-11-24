@@ -272,6 +272,21 @@ func (s *Store) AblateAll() int {
 	return n
 }
 
+// FadeAll multiplies every node's salience by factor (floored at ε) — the
+// between-episodes decay of memory hygiene: old memories dim unless re-affirmed,
+// so a new trial isn't dominated by the last trial's stale notes.
+func (s *Store) FadeAll(factor float64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, n := range s.nodes {
+		if v := n.Salience * factor; v > salienceFloor {
+			n.Salience = v
+		} else {
+			n.Salience = salienceFloor
+		}
+	}
+}
+
 // Save writes a JSON snapshot (the current mutable state — survives a process
 // restart / resume, and snapshots a point for ablation). The trace is the
 // separate, immutable history.

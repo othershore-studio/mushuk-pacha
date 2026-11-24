@@ -48,6 +48,7 @@ type Config struct {
 	AblateAtTrial int // wipe the Khipu just before this trial begins (MIT delete-a-note); 0 = never
 	AutoJournal   bool // the engine writes a place-node on each new cell (tests memory-UTILITY without initiative)
 	NoHeading     bool // disable the held-heading tool (run de-sink alone, for attribution)
+	Hygiene       bool // memory hygiene: fade salience between trials + honest (hazy) recall of faded places
 	KeepContext   bool // keep accumulating chat history across turns (the old mode). Default false =
 	//                    "only the current information": each turn is fresh (system + senses + surfaced
 	//                    memories), so the Khipu is the SOLE thread of continuity across turns — the
@@ -110,6 +111,11 @@ type Runner struct {
 }
 
 const stuckNudgeAt = 3 // after this many stuck tries in one direction, nudge a rethink
+
+const (
+	hygieneFade      = 0.3 // between-trial salience multiplier when -hygiene is on
+	hygieneRecallMin = 0.3 // below this salience, recall_nearby reports a place as hazy, not "been there"
+)
 
 // New builds a Runner against the given backend.
 func New(be backend.Backend, cfg Config) (*Runner, error) {
@@ -297,11 +303,17 @@ func placeKey(p world.Point) string { return fmt.Sprintf("place-%d-%d", p.X, p.Y
 func (r *Runner) recallNearby(turn int) string {
 	var lines, hit []string
 	for _, n := range r.w.Neighbors() {
-		if node, ok := r.k.Get(placeKey(n.P)); ok {
+		node, ok := r.k.Get(placeKey(n.P))
+		switch {
+		case !ok:
+			lines = append(lines, n.Dir+": you do not recall anything that way")
+		case r.cfg.Hygiene && node.Salience < hygieneRecallMin:
+			// A faded (likely stale, prior-trial) memory — reported honestly as hazy
+			// so it doesn't masquerade as a confident present-trial fact.
+			lines = append(lines, n.Dir+": something that way feels faintly familiar, but hazy")
+		default:
 			lines = append(lines, n.Dir+": you have been there — "+node.Description)
 			hit = append(hit, placeKey(n.P))
-		} else {
-			lines = append(lines, n.Dir+": you do not recall anything that way")
 		}
 	}
 	if len(hit) > 0 {
@@ -376,6 +388,9 @@ func (r *Runner) Run(ctx context.Context) error {
 			r.conv = r.conv[:1]
 			r.heading, r.recalled = "", "" // fresh episode: the Khipu is the only cross-trial bridge
 			r.stuckDir, r.stuckStreak = "", 0
+			if r.cfg.Hygiene {
+				r.k.FadeAll(hygieneFade) // between-episodes decay: last trial's notes dim
+			}
 			r.maybeAblate(trial)
 			r.printf("— new trial %d (context cleared; memory kept) —\n", trial)
 		} else if r.cfg.ResetEvery > 0 && (r.turn-trialStart)%r.cfg.ResetEvery == 0 {

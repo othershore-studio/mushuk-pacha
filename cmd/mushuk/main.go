@@ -175,6 +175,7 @@ func cmdRun(argv []string) error {
 	khipuOff := fs.Bool("khipu-off", false, "A/B control: disable memory entirely (context-only)")
 	autoJournal := fs.Bool("auto-journal", false, "engine writes a place-node on each new cell (tests memory USE without initiative)")
 	noHeading := fs.Bool("no-heading", false, "disable the held-heading tool (run de-sink alone)")
+	hygiene := fs.Bool("hygiene", false, "memory hygiene: fade salience between trials + honest (hazy) recall of faded places")
 	keepContext := fs.Bool("keep-context", false, "keep chat history across turns (old mode); default: each turn is fresh, Khipu is the only memory")
 	ablateAt := fs.Int("ablate-at", 0, "wipe the Khipu just before this trial (MIT delete-a-note); 0 = never")
 	quiet := fs.Bool("quiet", false, "suppress the live render")
@@ -200,7 +201,7 @@ func cmdRun(argv []string) error {
 		Seed: *seed, MaxTurns: *turns, Trials: *trials, ResetEvery: *reset, CognitiveCap: *cap_,
 		TurnDelay: *delay, Dir: *dir, WorldTmpl: tmpl, Quiet: *quiet,
 		KhipuOff: *khipuOff, AblateAtTrial: *ablateAt, AutoJournal: *autoJournal, KeepContext: *keepContext,
-		NoHeading: *noHeading,
+		NoHeading: *noHeading, Hygiene: *hygiene,
 	})
 	if err != nil {
 		return err
