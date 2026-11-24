@@ -337,6 +337,30 @@ func TestRun_HeadingPersists(t *testing.T) {
 	}
 }
 
+// Engine error-monitoring: repeatedly trying a move that goes nowhere surfaces a
+// nudge to reconsider — the self-correction the 12B doesn't do on its own.
+func TestRun_StuckNudge(t *testing.T) {
+	// A boxed cell: every direction is water, so any move is blocked.
+	srv := lcpptest.NewServerScript(toolSSE("1", "move", `{"direction":"north"}`)) // fake repeats it
+	defer srv.Close()
+	be := backend.New(srv.URL, backend.WithHTTPClient(&http.Client{}))
+
+	dir := t.TempDir()
+	r, err := run.New(be, run.Config{Seed: 1, Trials: 1, MaxTurns: 6, WorldTmpl: "~~~\n~@~\n~~~", Dir: dir, Quiet: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+
+	trace := readFile(t, filepath.Join(dir, "trace.jsonl"))
+	if !strings.Contains(trace, "tried to move north several times and cannot") {
+		t.Errorf("after repeated stuck moves, a reconsider-nudge should appear:\n%s", trace)
+	}
+}
+
 // The Khipu-off control offers no memory tools (context-only).
 func TestRun_KhipuOff(t *testing.T) {
 	srv := lcpptest.NewServerScript(toolSSE("m", "move", `{"direction":"east"}`))

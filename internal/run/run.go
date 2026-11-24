@@ -102,7 +102,14 @@ type Runner struct {
 	trialRevisits int
 	recalled      string // the latest deliberate retrieval (recall/recall_nearby/read), carried ONE turn forward
 	heading       string // the Wawa's OWN committed plan/intent — persists across turns (the throughline no-context strips); reset per trial
+	// Engine error-monitoring: a repeated stuck move (tried, didn't move) is detected
+	// and surfaced as a nudge — the executive self-correction a 12B doesn't do itself.
+	lastMoveDir string // direction attempted this turn ("" = no move attempted)
+	stuckDir    string // the direction it keeps failing to go
+	stuckStreak int    // consecutive turns stuck trying stuckDir
 }
+
+const stuckNudgeAt = 3 // after this many stuck tries in one direction, nudge a rethink
 
 // New builds a Runner against the given backend.
 func New(be backend.Backend, cfg Config) (*Runner, error) {
@@ -151,7 +158,8 @@ func (r *Runner) buildTools() {
 			if err := json.Unmarshal(args, &a); err != nil {
 				return "that is not a direction", "bad_args"
 			}
-			o := r.w.Apply("move_" + strings.ToLower(strings.TrimSpace(a.Direction)))
+			r.lastMoveDir = strings.ToLower(strings.TrimSpace(a.Direction)) // record the attempt (stuck-detection)
+			o := r.w.Apply("move_" + r.lastMoveDir)
 			if o.OK {
 				r.trialMoves++
 				if o.Revisit {
@@ -370,6 +378,7 @@ func (r *Runner) Run(ctx context.Context) error {
 			r.w.Respawn()
 			r.conv = r.conv[:1]
 			r.heading, r.recalled = "", "" // fresh episode: the Khipu is the only cross-trial bridge
+			r.stuckDir, r.stuckStreak = "", 0
 			r.maybeAblate(trial)
 			r.printf("— new trial %d (context cleared; memory kept) —\n", trial)
 		} else if r.cfg.ResetEvery > 0 && (r.turn-trialStart)%r.cfg.ResetEvery == 0 {
@@ -464,8 +473,14 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	// is looking for — never where it is); re-injected each turn so the metric is
 	// spatial memory, not goal memory.
 	r.lastNewCell = false
+	r.lastMoveDir = ""
+	posBefore := r.w.Pos()
 	v := r.w.View()
 	v.Goal = r.w.TargetDesc()
+	// Engine error-monitoring: if it has been stuck trying the same move, say so.
+	if r.stuckStreak >= stuckNudgeAt {
+		v.State = append(v.State, "You have tried to move "+r.stuckDir+" several times and cannot — it is not working. Try a different way.")
+	}
 	// 1-turn echo of the last deliberate retrieval: under no-context a recall's
 	// result would otherwise vanish next turn (Daniel's catch). Carry it ONE turn,
 	// then clear — working memory, not permanent.
@@ -561,6 +576,18 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 			acts = append(acts, actRecord{Tool: "(cap)", Flag: "dithered"})
 			break // stood thinking past the cap without acting
 		}
+	}
+
+	// Stuck-detection: attempted a move but didn't go anywhere → count it; a change
+	// of place (or no move attempt) clears the streak.
+	if r.lastMoveDir != "" && r.w.Pos() == posBefore {
+		if r.lastMoveDir == r.stuckDir {
+			r.stuckStreak++
+		} else {
+			r.stuckDir, r.stuckStreak = r.lastMoveDir, 1
+		}
+	} else {
+		r.stuckDir, r.stuckStreak = "", 0
 	}
 
 	// Auto-journal: on reaching new ground, the engine records the place (tests
