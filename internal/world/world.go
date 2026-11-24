@@ -162,12 +162,12 @@ const BigIsland = `~~~~~~~~~~~~~~~
 //  food (8,2)+(4,6), spider (9,6))
 
 // BigIslandClues are assigned (reading order) to the clue cells of BigIsland.
-// A HINT, not a heading (2026-11-24): it names a *relation* (the goal sits in a
-// corner with water on two sides), not a compass direction — so "just go SE"
-// no longer solves it; the Wawa must explore and recognise the place. This
-// reopens the question a bare heading short-circuited: does a *learned map*
-// help? Information that only pays if recorded (no-context → gone next turn).
-var BigIslandClues = []string{"the tall stone rests in a far corner, where water lies on two sides."}
+// A MIDDLE-GROUND hint (2026-11-24): the pure relation ("a corner with water on
+// two sides") proved too much of a riddle — a blind *search*, which the 12B
+// couldn't operationalise even with the clue present 144/150 turns. This gives an
+// actionable STRATEGY — follow the water's edge to a far shore — without being a
+// compass heading. Operational, not a riddle, not a heading.
+var BigIslandClues = []string{"the tall stone stands at a far shore; follow the water's edge to reach it."}
 
 // Parse builds a World from a drawn template. Recognized runes: ~ water, . open
 // ground, ^ higher ground, A a tall stone (set as the target), o a loose stone,
