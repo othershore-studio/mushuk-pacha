@@ -100,6 +100,7 @@ type World struct {
 	w, h    int
 	tiles   [][]Tile
 	pos     Point
+	start   Point // where the Wawa spawns (and respawns each trial)
 	came    string // direction the Wawa arrived from; "" on the first turn
 	visited map[Point]bool
 	target  *Point // the navigation goal, if any (observer/metric only)
@@ -112,6 +113,21 @@ const DefaultIsland = `~~~~~~~
 ~.....~
 ~o..A.~
 ~~~~~~~`
+
+// BigIsland is the Phase-2 world: large enough that the target is NOT visible
+// from the start, so the Wawa must explore to find it and remember the route.
+// Open interior (guaranteed connected) with a few water blobs for mild structure;
+// the Wawa (@) starts top-left, the tall stone (A, target) is the far corner.
+const BigIsland = `~~~~~~~~~~~~~~~
+~@............~
+~.............~
+~....~~~......~
+~....~~~~~....~
+~.....~~......~
+~.............~
+~............A~
+~~~~~~~~~~~~~~~`
+// (each row is 15 runes wide; interior 13×7, start (1,1), target (13,7))
 
 // Parse builds a World from a drawn template. Recognized runes: ~ water, . open
 // ground, ^ higher ground, A a tall stone (set as the target), o a loose stone,
@@ -172,8 +188,28 @@ func Parse(template string) (*World, error) {
 		return nil, fmt.Errorf("world: no ground for the Wawa to start on")
 	}
 	wd.pos = start
+	wd.start = start
 	wd.visited[start] = true
 	return wd, nil
+}
+
+// Respawn returns the Wawa to its start for a new trial: position reset, came-from
+// cleared, the render trail cleared. The world (and the Khipu, held elsewhere)
+// is otherwise unchanged — so across trials the ONLY thing that carries the
+// learned route is memory.
+func (wd *World) Respawn() {
+	wd.pos = wd.start
+	wd.came = ""
+	wd.visited = map[Point]bool{wd.start: true}
+}
+
+// TargetDesc is the neutral description of the goal tile (for the goal text the
+// Wawa is given), or "" if there is no target.
+func (wd *World) TargetDesc() string {
+	if wd.target == nil {
+		return ""
+	}
+	return wd.tileAt(*wd.target).neutralDesc()
 }
 
 func (wd *World) inBounds(x, y int) bool { return x >= 0 && x < wd.w && y >= 0 && y < wd.h }

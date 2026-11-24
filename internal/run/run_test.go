@@ -98,6 +98,77 @@ func TestRun_HallucinatedToolFlagged(t *testing.T) {
 	}
 }
 
+// Two full trials on the tiny island (5 moves each to the spire), with an
+// ablation scheduled before trial 2. Exercises the navigation curve: trial
+// events with turns-to-target, respawn, and the ablation boundary.
+func TestRun_TrialsAndAblation(t *testing.T) {
+	path := []string{"east", "east", "east", "south", "south"} // (1,1) → spire (4,3)
+	var script []string
+	for i := 0; i < 2; i++ { // two trials' worth
+		for j, d := range path {
+			script = append(script, toolSSE("m", "move", `{"direction":"`+d+`"}`))
+			_ = j
+		}
+	}
+	srv := lcpptest.NewServerScript(script...)
+	defer srv.Close()
+	be := backend.New(srv.URL, backend.WithHTTPClient(&http.Client{}))
+
+	dir := t.TempDir()
+	r, err := run.New(be, run.Config{
+		Seed: 1, Trials: 2, MaxTurns: 30, AblateAtTrial: 2,
+		WorldTmpl: "", // DefaultIsland (tiny) via empty → default
+		Dir:       dir, Quiet: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+
+	trace := readFile(t, filepath.Join(dir, "trace.jsonl"))
+	if n := strings.Count(trace, `"event":"trial"`); n != 2 {
+		t.Errorf("want 2 trial events, got %d\n%s", n, trace)
+	}
+	if !strings.Contains(trace, `"reached":true`) || !strings.Contains(trace, `"turns":5`) {
+		t.Errorf("trials should report reached in 5 turns:\n%s", trace)
+	}
+	if !strings.Contains(trace, `"event":"ablation"`) {
+		t.Errorf("ablation before trial 2 should be logged:\n%s", trace)
+	}
+}
+
+// The Khipu-off control offers no memory tools (context-only).
+func TestRun_KhipuOff(t *testing.T) {
+	srv := lcpptest.NewServerScript(toolSSE("m", "move", `{"direction":"east"}`))
+	defer srv.Close()
+	be := backend.New(srv.URL, backend.WithHTTPClient(&http.Client{}))
+
+	dir := t.TempDir()
+	r, err := run.New(be, run.Config{Seed: 1, Trials: 1, MaxTurns: 2, KhipuOff: true, Dir: dir, Quiet: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+
+	raw := readFile(t, filepath.Join(dir, "raw.jsonl"))
+	if strings.Contains(raw, `"recall"`) || strings.Contains(raw, `"remember"`) {
+		t.Errorf("khipu-off must not offer memory tools:\n%s", raw)
+	}
+	if !strings.Contains(raw, `"move"`) {
+		t.Errorf("move should still be offered:\n%s", raw)
+	}
+	trace := readFile(t, filepath.Join(dir, "trace.jsonl"))
+	if !strings.Contains(trace, `"khipu_off":true`) {
+		t.Errorf("start config should record khipu_off:\n%s", trace)
+	}
+}
+
 func readFile(t *testing.T, path string) string {
 	t.Helper()
 	b, err := os.ReadFile(path)

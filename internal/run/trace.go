@@ -68,7 +68,15 @@ type traceRecord struct {
 	Acts    []actRecord     `json:"acts,omitempty"`
 	Model   *modelInfo      `json:"model,omitempty"`
 	Config  *resolvedConfig `json:"config,omitempty"` // "start" only
+	Trial   *trialInfo      `json:"trial,omitempty"`  // "trial" events
 	Note    string          `json:"note,omitempty"`
+}
+
+// trialInfo records one episode's turns-to-target (the navigation curve).
+type trialInfo struct {
+	N       int  `json:"n"`
+	Turns   int  `json:"turns"`
+	Reached bool `json:"reached"`
 }
 
 type worldState struct {
@@ -105,8 +113,11 @@ type resolvedConfig struct {
 	NCtx       int    `json:"n_ctx"`
 	Seed       int64  `json:"seed"`
 	MaxTurns   int    `json:"max_turns"`
+	Trials     int    `json:"trials"`
 	ResetEvery int    `json:"reset_every"`
 	CogCap     int    `json:"cognitive_cap"`
+	KhipuOff   bool   `json:"khipu_off"`
+	AblateAt   int    `json:"ablate_at_trial,omitempty"`
 }
 
 // --- raw.jsonl: the model's ACTUAL output, one record per model exchange ---

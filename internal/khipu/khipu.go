@@ -261,6 +261,17 @@ func (s *Store) Ablate(name string) bool {
 	return true
 }
 
+// AblateAll hard-deletes every node and reports how many — the experimenter's
+// blunt causal wipe (v1 ablation: remove the learned map, measure the degrade).
+// Finer node/edge ablation is a later refinement.
+func (s *Store) AblateAll() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := len(s.nodes)
+	s.nodes = map[string]*Node{}
+	return n
+}
+
 // Save writes a JSON snapshot (the current mutable state — survives a process
 // restart / resume, and snapshots a point for ablation). The trace is the
 // separate, immutable history.

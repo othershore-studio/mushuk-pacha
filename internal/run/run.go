@@ -33,22 +33,26 @@ import (
 // Config parameterizes a run. Everything is seeded for reproducibility.
 type Config struct {
 	Seed         int64
-	MaxTurns     int
-	ResetEvery   int           // store-or-lose every N turns; 0 = never
+	MaxTurns     int           // global cap across all trials (safety stop)
+	Trials       int           // reach-target episodes to run (the navigation curve)
+	ResetEvery   int           // store-or-lose every N turns within a trial; 0 = never
 	CognitiveCap int           // max cognitive tool calls per turn before the turn ends
 	TurnDelay    time.Duration // pacing / interrupt window / watchability
 	Dir          string        // run directory for logs + khipu snapshot
 	WorldTmpl    string        // world template ("" = DefaultIsland)
 	RunID        string        // "" = derive from time
 	Quiet        bool          // suppress the live render
+	// Experiment conditions:
+	KhipuOff     bool // A/B: disable memory entirely (no tools, no auto-inject) = context-only
+	AblateAtTrial int // wipe the Khipu just before this trial begins (MIT delete-a-note); 0 = never
 }
 
 func (c *Config) defaults() {
 	if c.MaxTurns == 0 {
-		c.MaxTurns = 50
+		c.MaxTurns = 200
 	}
-	if c.ResetEvery == 0 {
-		c.ResetEvery = 20
+	if c.Trials == 0 {
+		c.Trials = 1
 	}
 	if c.CognitiveCap == 0 {
 		c.CognitiveCap = 6
@@ -138,6 +142,10 @@ func (r *Runner) buildTools() {
 	r.specs["move"] = move
 	r.defs = []backend.ToolDef{move.def}
 
+	if r.cfg.KhipuOff {
+		return // A/B control: no memory tools at all (context-only)
+	}
+
 	// The cognitive tools: the Khipu five (free, intra-turn).
 	for _, t := range khipu.Tools(r.k) {
 		t := t
@@ -162,62 +170,151 @@ func (r *Runner) Close() {
 	r.raw.Close()
 }
 
-// Run executes the loop until a terminal condition or ctx cancellation.
+// trialResult is one episode's turns-to-target (the navigation curve).
+type trialResult struct {
+	n       int
+	turns   int
+	reached bool
+}
+
+// Run executes the trial loop: each trial the Wawa tries to reach the target;
+// on success it respawns and the next trial begins. Context is wiped at every
+// trial boundary (and optionally every ResetEvery turns within a trial), so the
+// Khipu is the ONLY thing that carries the learned route across trials — which
+// is what makes the Khipu-on/off A/B and the ablation causal. Stops at Trials,
+// the global MaxTurns, or ctx cancellation.
 func (r *Runner) Run(ctx context.Context) error {
 	r.recordStart(ctx)
-	note := "max_turns"
-loop:
-	for r.turn < r.cfg.MaxTurns {
+	note := "done"
+	var results []trialResult
+	trial := 1
+	trialStart := 0
+
+	// An ablation scheduled before trial 1 is unusual but honored.
+	r.maybeAblate(trial)
+
+	for trial <= r.cfg.Trials && r.turn < r.cfg.MaxTurns {
 		if err := ctx.Err(); err != nil {
 			note = "interrupted"
 			break
 		}
-		ended, err := r.oneTurn(ctx)
-		if err != nil {
+		if _, err := r.oneTurn(ctx); err != nil {
 			note = "error: " + err.Error()
 			break
 		}
-		_ = ended
 		r.turn++
+
 		if r.w.AtTarget() {
-			r.trace.write(traceRecord{Run: r.cfg.RunID, Seed: r.cfg.Seed, Turn: r.turn, Event: "target", T: nowRFC3339(), World: r.worldState()})
-			note = "target_reached"
-			break
-		}
-		if r.cfg.ResetEvery > 0 && r.turn%r.cfg.ResetEvery == 0 {
-			r.conv = r.conv[:1] // store-or-lose: keep only the system message; Khipu persists
+			res := trialResult{n: trial, turns: r.turn - trialStart, reached: true}
+			results = append(results, res)
+			r.trace.write(traceRecord{Run: r.cfg.RunID, Seed: r.cfg.Seed, Turn: r.turn, Event: "trial", T: nowRFC3339(),
+				Trial: &trialInfo{N: res.n, Turns: res.turns, Reached: true}, World: r.worldState()})
+			r.printf("\n★ trial %d: reached in %d turns\n", res.n, res.turns)
+			trial++
+			if trial > r.cfg.Trials {
+				break
+			}
+			// New episode: respawn, wipe context (the Khipu persists), maybe ablate.
+			r.w.Respawn()
+			r.conv = r.conv[:1]
+			trialStart = r.turn
+			r.maybeAblate(trial)
+			r.printf("— new trial %d (context cleared; memory kept) —\n", trial)
+		} else if r.cfg.ResetEvery > 0 && (r.turn-trialStart)%r.cfg.ResetEvery == 0 {
+			r.conv = r.conv[:1] // store-or-lose within a long trial
 			r.trace.write(traceRecord{Run: r.cfg.RunID, Seed: r.cfg.Seed, Turn: r.turn, Event: "reset", T: nowRFC3339()})
 			r.printf("\n— store-or-lose: context cleared (turn %d) —\n", r.turn)
 		}
-		if r.cfg.TurnDelay > 0 {
-			select {
-			case <-ctx.Done():
-				note = "interrupted"
-				break loop
-			case <-time.After(r.cfg.TurnDelay):
-			}
+
+		if !r.sleep(ctx) {
+			note = "interrupted"
+			break
 		}
 	}
+	// A trial in progress when we stopped didn't reach the target.
+	if len(results) < trial && r.turn-trialStart > 0 {
+		results = append(results, trialResult{n: trial, turns: r.turn - trialStart, reached: false})
+	}
+	if note == "done" && r.turn >= r.cfg.MaxTurns {
+		note = "max_turns"
+	}
+
 	r.trace.write(traceRecord{Run: r.cfg.RunID, Seed: r.cfg.Seed, Turn: r.turn, Event: "end", T: nowRFC3339(), Note: note, World: r.worldState()})
-	r.printf("\n=== run ended: %s (turn %d) ===\n", note, r.turn)
+	r.summary(note, results)
 	return nil
+}
+
+// maybeAblate wipes the Khipu just before the given trial if configured — the
+// experimenter's delete-a-note (measure how much turns-to-target rebounds).
+func (r *Runner) maybeAblate(trial int) {
+	if r.cfg.AblateAtTrial > 0 && trial == r.cfg.AblateAtTrial {
+		n := r.k.AblateAll()
+		r.trace.write(traceRecord{Run: r.cfg.RunID, Seed: r.cfg.Seed, Turn: r.turn, Event: "ablation", T: nowRFC3339(),
+			Note: fmt.Sprintf("deleted %d memories before trial %d", n, trial)})
+		r.printf("\n✂ ABLATION: deleted %d memories before trial %d\n", n, trial)
+	}
+}
+
+// sleep waits the inter-turn delay, returning false if interrupted.
+func (r *Runner) sleep(ctx context.Context) bool {
+	if r.cfg.TurnDelay <= 0 {
+		return ctx.Err() == nil
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(r.cfg.TurnDelay):
+		return true
+	}
+}
+
+// summary prints the navigation curve — the immediate result.
+func (r *Runner) summary(note string, results []trialResult) {
+	r.printf("\n=== run ended: %s ===\n", note)
+	if len(results) == 0 {
+		return
+	}
+	cond := "khipu on"
+	if r.cfg.KhipuOff {
+		cond = "khipu OFF (control)"
+	}
+	r.printf("turns-to-target per trial  [%s]:\n", cond)
+	sum, reached := 0, 0
+	for _, t := range results {
+		mark := "✓"
+		if !t.reached {
+			mark = "… (not reached)"
+		}
+		r.printf("  trial %d: %d turns %s\n", t.n, t.turns, mark)
+		if t.reached {
+			sum += t.turns
+			reached++
+		}
+	}
+	if reached > 0 {
+		r.printf("  mean (reached): %.1f turns over %d trial(s)\n", float64(sum)/float64(reached), reached)
+	}
 }
 
 // oneTurn runs a single world-turn: compose → (ask → dispatch)* until a world
 // action commits or the cognitive cap is hit. Returns whether the turn ended on
 // a world action.
 func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
-	// Compose the Wawa's local view, auto-injecting the closest memories.
+	// Compose the Wawa's local view. The goal is the measurement crutch (what it
+	// is looking for — never where it is); re-injected each turn so the metric is
+	// spatial memory, not goal memory.
 	v := r.w.View()
-	cue := r.cue(v)
-	surfaced := r.k.Surface(cue, 4, r.rnd)
-	recalled := make([]string, 0, len(surfaced))
-	for _, n := range surfaced {
-		v.Memories = append(v.Memories, prompt.Memory{Text: n.Description})
-		recalled = append(recalled, n.Name)
-	}
-	if len(recalled) > 0 {
-		r.k.Touch(r.turn, recalled...) // any surfacing is an access (recency clock)
+	v.Goal = r.w.TargetDesc()
+	recalled := []string{}
+	if !r.cfg.KhipuOff { // auto-inject the closest memories (the engine-cued recall)
+		surfaced := r.k.Surface(r.cue(v), 4, r.rnd)
+		for _, n := range surfaced {
+			v.Memories = append(v.Memories, prompt.Memory{Text: n.Description})
+			recalled = append(recalled, n.Name)
+		}
+		if len(recalled) > 0 {
+			r.k.Touch(r.turn, recalled...) // any surfacing is an access (recency clock)
+		}
 	}
 	promptText := prompt.Assemble(v, r.rnd)
 	r.conv = append(r.conv, backend.Message{Role: backend.RoleUser, Content: promptText})
@@ -329,7 +426,8 @@ func (r *Runner) noActionFlag(text string) string {
 }
 
 func (r *Runner) recordStart(ctx context.Context) {
-	cfg := &resolvedConfig{Seed: r.cfg.Seed, MaxTurns: r.cfg.MaxTurns, ResetEvery: r.cfg.ResetEvery, CogCap: r.cfg.CognitiveCap}
+	cfg := &resolvedConfig{Seed: r.cfg.Seed, MaxTurns: r.cfg.MaxTurns, Trials: r.cfg.Trials, ResetEvery: r.cfg.ResetEvery,
+		CogCap: r.cfg.CognitiveCap, KhipuOff: r.cfg.KhipuOff, AblateAt: r.cfg.AblateAtTrial}
 	if p, err := r.be.Props(ctx); err == nil {
 		cfg.URL, cfg.NCtx = "", p.NCtx
 		cfg.Model = p.ModelAlias

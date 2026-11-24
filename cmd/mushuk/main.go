@@ -26,6 +26,7 @@ import (
 	"github.com/othershore-studio/mushuk-pacha/internal/run"
 	"github.com/othershore-studio/mushuk-pacha/internal/taita"
 	"github.com/othershore-studio/mushuk-pacha/internal/turn"
+	"github.com/othershore-studio/mushuk-pacha/internal/world"
 )
 
 func main() {
@@ -164,14 +165,22 @@ func cmdToolcheck() error {
 func cmdRun(argv []string) error {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	seed := fs.Int64("seed", 1, "RNG seed (reproducible runs)")
-	turns := fs.Int("turns", 50, "max turns before stopping")
-	reset := fs.Int("reset", 20, "store-or-lose: clear context every N turns (0 = never)")
+	turns := fs.Int("turns", 200, "global max turns (safety stop across all trials)")
+	trials := fs.Int("trials", 1, "reach-target episodes to run (the navigation curve)")
+	reset := fs.Int("reset", 0, "store-or-lose within a trial: clear context every N turns (0 = only at trial boundaries)")
 	cap_ := fs.Int("cap", 6, "max cognitive tool calls per turn before the turn ends")
 	delay := fs.Duration("delay", 2*time.Second, "pause between turns (pacing / interrupt window)")
 	dir := fs.String("dir", "", "run directory for logs (default runs/<id>)")
+	worldName := fs.String("world", "big", "world: 'big' (Phase-2, target not visible) or 'island' (tiny)")
+	khipuOff := fs.Bool("khipu-off", false, "A/B control: disable memory entirely (context-only)")
+	ablateAt := fs.Int("ablate-at", 0, "wipe the Khipu just before this trial (MIT delete-a-note); 0 = never")
 	quiet := fs.Bool("quiet", false, "suppress the live render")
 	if err := fs.Parse(argv); err != nil {
 		return err
+	}
+	tmpl := world.BigIsland
+	if *worldName == "island" {
+		tmpl = world.DefaultIsland
 	}
 
 	// Ctrl-C ends the run gracefully (snapshots the Khipu, writes the end event).
@@ -185,8 +194,9 @@ func cmdRun(argv []string) error {
 	}
 
 	r, err := run.New(be, run.Config{
-		Seed: *seed, MaxTurns: *turns, ResetEvery: *reset, CognitiveCap: *cap_,
-		TurnDelay: *delay, Dir: *dir, Quiet: *quiet,
+		Seed: *seed, MaxTurns: *turns, Trials: *trials, ResetEvery: *reset, CognitiveCap: *cap_,
+		TurnDelay: *delay, Dir: *dir, WorldTmpl: tmpl, Quiet: *quiet,
+		KhipuOff: *khipuOff, AblateAtTrial: *ablateAt,
 	})
 	if err != nil {
 		return err

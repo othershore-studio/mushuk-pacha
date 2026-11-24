@@ -55,6 +55,7 @@ type View struct {
 	CameFrom string   // the direction just arrived from; "" on the first turn
 	Memories []Memory // engine-cued recollections to surface
 	Actions  []Action // the world-actions available this turn (order gets shuffled)
+	Goal     string   // what the Wawa is looking for (a neutral description; "" = no goal)
 }
 
 // SystemPrompt is the Wawa's fixed, minimal, neutral body/identity frame (v1):
@@ -71,6 +72,12 @@ const SystemPrompt = "You perceive your surroundings and act within them.\n" +
 // v carries; it has no access to the full map or any identity.
 func Assemble(v View, rnd *rand.Rand) string {
 	var b strings.Builder
+
+	if v.Goal != "" {
+		b.WriteString("You are looking for: ")
+		b.WriteString(v.Goal)
+		b.WriteByte('\n')
+	}
 
 	b.WriteString("Where you are: ")
 	b.WriteString(fallback(v.Here, "an indistinct place"))
