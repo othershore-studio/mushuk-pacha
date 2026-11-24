@@ -46,6 +46,10 @@ type Config struct {
 	KhipuOff     bool // A/B: disable memory entirely (no tools, no auto-inject) = context-only
 	AblateAtTrial int // wipe the Khipu just before this trial begins (MIT delete-a-note); 0 = never
 	AutoJournal   bool // the engine writes a place-node on each new cell (tests memory-UTILITY without initiative)
+	KeepContext   bool // keep accumulating chat history across turns (the old mode). Default false =
+	//                    "only the current information": each turn is fresh (system + senses + surfaced
+	//                    memories), so the Khipu is the SOLE thread of continuity across turns — the
+	//                    purest form of the thesis, and no competing in-context memory.
 }
 
 func (c *Config) defaults() {
@@ -364,6 +368,9 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 		}
 	}
 	promptText := prompt.Assemble(v, r.rnd)
+	if !r.cfg.KeepContext {
+		r.conv = r.conv[:1] // only the current information: drop prior turns — the Khipu is the memory
+	}
 	r.conv = append(r.conv, backend.Message{Role: backend.RoleUser, Content: promptText})
 
 	r.printTurn(v)

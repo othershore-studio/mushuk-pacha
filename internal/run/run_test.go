@@ -6,6 +6,7 @@ package run_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -197,6 +198,53 @@ func TestRun_KhipuOff(t *testing.T) {
 	trace := readFile(t, filepath.Join(dir, "trace.jsonl"))
 	if !strings.Contains(trace, `"khipu_off":true`) {
 		t.Errorf("start config should record khipu_off:\n%s", trace)
+	}
+}
+
+// Default (no cross-turn context): each turn's request is fresh (system + the
+// current senses), so message count stays bounded across turns — the Khipu is
+// the only thing carrying across turns. With -keep-context it would grow.
+func TestRun_NoContextStaysBounded(t *testing.T) {
+	var script []string
+	for i := 0; i < 4; i++ {
+		d := "east"
+		if i%2 == 1 {
+			d = "west"
+		}
+		script = append(script, toolSSE("m", "move", `{"direction":"`+d+`"}`))
+	}
+	srv := lcpptest.NewServerScript(script...)
+	defer srv.Close()
+	be := backend.New(srv.URL, backend.WithHTTPClient(&http.Client{}))
+
+	dir := t.TempDir()
+	r, err := run.New(be, run.Config{Seed: 1, Trials: 1, MaxTurns: 4, Dir: dir, Quiet: true}) // KeepContext defaults false
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+
+	maxMsgs := 0
+	for _, ln := range strings.Split(strings.TrimSpace(readFile(t, filepath.Join(dir, "raw.jsonl"))), "\n") {
+		var rec struct {
+			Request struct {
+				Messages []json.RawMessage `json:"messages"`
+			} `json:"request"`
+		}
+		if err := json.Unmarshal([]byte(ln), &rec); err != nil {
+			t.Fatal(err)
+		}
+		if n := len(rec.Request.Messages); n > maxMsgs {
+			maxMsgs = n
+		}
+	}
+	// A single-move turn = system + user (+ assistant + tool within the turn) ≤ 4.
+	// If context accumulated, turn 4 would carry all prior turns (≫ 4).
+	if maxMsgs > 4 {
+		t.Errorf("no-context mode should keep requests bounded, got a request with %d messages", maxMsgs)
 	}
 }
 
