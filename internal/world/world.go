@@ -163,9 +163,12 @@ const BigIsland = `~~~~~~~~~~~~~~~
 //  food (8,2)+(4,6), spider (9,6))
 
 // BigIslandClues are assigned (reading order) to the clue cells of BigIsland.
-// The clue is goal-relevant — information that only pays if the Wawa records it
-// (no-context → gone next turn).
-var BigIslandClues = []string{"the tall stone you seek lies far to the east, and to the south."}
+// A HINT, not a heading (2026-11-24): it names a *relation* (the goal sits in a
+// corner with water on two sides), not a compass direction — so "just go SE"
+// no longer solves it; the Wawa must explore and recognise the place. This
+// reopens the question a bare heading short-circuited: does a *learned map*
+// help? Information that only pays if recorded (no-context → gone next turn).
+var BigIslandClues = []string{"the tall stone rests in a far corner, where water lies on two sides."}
 
 // Parse builds a World from a drawn template. Recognized runes: ~ water, . open
 // ground, ^ higher ground, A a tall stone (set as the target), o a loose stone,
