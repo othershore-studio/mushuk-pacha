@@ -16,11 +16,14 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"time"
 
 	"github.com/othershore-studio/mushuk-pacha/internal/backend"
+	"github.com/othershore-studio/mushuk-pacha/internal/run"
 	"github.com/othershore-studio/mushuk-pacha/internal/taita"
 	"github.com/othershore-studio/mushuk-pacha/internal/turn"
 )
@@ -36,6 +39,8 @@ func main() {
 		err = cmdHello()
 	case "toolcheck":
 		err = cmdToolcheck()
+	case "run":
+		err = cmdRun(os.Args[2:])
 	case "-h", "--help", "help":
 		usage()
 		return
@@ -56,6 +61,7 @@ func usage() {
 usage:
   mushuk hello       prove the pipe: stream a one-line reply from the model
   mushuk toolcheck   de-risk: confirm the model returns a parseable tool_call
+  mushuk run [flags] run the world loop (the Wawa explores); 'run -h' for flags
 
 environment:
   MUSHUK_URL    inference endpoint (default http://localhost:8080)
@@ -153,6 +159,40 @@ func cmdToolcheck() error {
 		fmt.Println()
 	}
 	return nil
+}
+
+func cmdRun(argv []string) error {
+	fs := flag.NewFlagSet("run", flag.ContinueOnError)
+	seed := fs.Int64("seed", 1, "RNG seed (reproducible runs)")
+	turns := fs.Int("turns", 50, "max turns before stopping")
+	reset := fs.Int("reset", 20, "store-or-lose: clear context every N turns (0 = never)")
+	cap_ := fs.Int("cap", 6, "max cognitive tool calls per turn before the turn ends")
+	delay := fs.Duration("delay", 2*time.Second, "pause between turns (pacing / interrupt window)")
+	dir := fs.String("dir", "", "run directory for logs (default runs/<id>)")
+	quiet := fs.Bool("quiet", false, "suppress the live render")
+	if err := fs.Parse(argv); err != nil {
+		return err
+	}
+
+	// Ctrl-C ends the run gracefully (snapshots the Khipu, writes the end event).
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
+	be, url := taita.FromEnv()
+	fmt.Printf("→ %s\n", url)
+	if _, err := be.Props(ctx); err != nil {
+		return fmt.Errorf("cannot reach the model at %s (set MUSHUK_URL): %w", url, err)
+	}
+
+	r, err := run.New(be, run.Config{
+		Seed: *seed, MaxTurns: *turns, ResetEvery: *reset, CognitiveCap: *cap_,
+		TurnDelay: *delay, Dir: *dir, Quiet: *quiet,
+	})
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	return r.Run(ctx)
 }
 
 func reportUsage(r turn.Result) {
