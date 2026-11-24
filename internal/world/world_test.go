@@ -149,6 +149,85 @@ func TestRender_Observer(t *testing.T) {
 // The agent-facing tile descriptions must be identity- and culture-neutral: no
 // gendered tokens, no culture/biome words (the neutrality pillar reaches the
 // world's prose too, since it flows into the prompt).
+// Moving drains energy; at zero the Wawa is exhausted (moves blocked, only rest
+// in the menu); rest recovers it.
+func TestEnergy_DepleteAndRest(t *testing.T) {
+	w, err := world.Parse("~~~~\n~@.~\n~~~~") // a 2-cell corridor to oscillate in
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Drain by oscillating east/west MaxEnergy times.
+	for i := 0; i < world.MaxEnergy; i++ {
+		dir := "move_east"
+		if i%2 == 1 {
+			dir = "move_west"
+		}
+		if o := w.Apply(dir); !o.OK {
+			t.Fatalf("move %d failed early: %+v (energy %d)", i, o, w.Energy())
+		}
+	}
+	if w.Energy() != 0 {
+		t.Fatalf("energy should be 0 after %d moves, got %d", world.MaxEnergy, w.Energy())
+	}
+	if o := w.Apply("move_east"); o.OK || o.Flag != "exhausted" {
+		t.Errorf("exhausted move should be blocked: %+v", o)
+	}
+	// The menu drops moves, keeps rest; the band says too tired.
+	v := w.View()
+	if hasAction(v, "move_east") {
+		t.Error("exhausted: moves must drop from the menu")
+	}
+	if !hasAction(v, "rest") {
+		t.Error("rest must remain available when exhausted")
+	}
+	if v.State[0] != "You are too tired to move." {
+		t.Errorf("band = %q, want too-tired", v.State[0])
+	}
+	// Rest recovers → can move again.
+	if o := w.Apply("rest"); !o.OK || w.Energy() <= 0 {
+		t.Fatalf("rest should recover energy: %+v (energy %d)", o, w.Energy())
+	}
+	if o := w.Apply("move_east"); !o.OK {
+		t.Errorf("after resting the Wawa should move again: %+v", o)
+	}
+}
+
+// Eat restores energy and consumes the food; but when full, "too full" and the
+// food remains (the memory-inducing moment).
+func TestEnergy_EatAndTooFull(t *testing.T) {
+	// Eat works when not full.
+	w, _ := world.Parse("~~~~\n~@f~\n~~~~")
+	w.Apply("move_east") // onto the food, energy MaxEnergy-1
+	before := w.Energy()
+	if o := w.Apply("eat"); !o.OK || w.Energy() <= before {
+		t.Fatalf("eat should restore energy: %+v (energy %d→%d)", o, before, w.Energy())
+	}
+	if w.View().Here != "open ground" {
+		t.Error("eaten food should be consumed (tile becomes open ground)")
+	}
+
+	// Too full: refill to max (rest) then eat → rejected, food remains.
+	w2, _ := world.Parse("~~~~\n~@f~\n~~~~")
+	w2.Apply("move_east") // onto food
+	w2.Apply("rest")      // back to full
+	o := w2.Apply("eat")
+	if o.OK || o.Flag != "too_full" {
+		t.Errorf("eating while full should be refused as too_full: %+v", o)
+	}
+	if w2.View().Here != "a patch of food" {
+		t.Error("refused food must remain on the tile (worth remembering)")
+	}
+}
+
+func hasAction(v prompt.View, id string) bool {
+	for _, a := range v.Actions {
+		if a.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
 func TestNeutrality_TileDescriptions(t *testing.T) {
 	forbidden := map[string]bool{}
 	for _, w := range []string{

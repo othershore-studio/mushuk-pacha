@@ -31,10 +31,21 @@ const (
 	Hill
 	Spire // a landmark — the natural navigation target
 	Stone // a loose object (carryable later)
+	Food  // restores energy when eaten (consumed); worth remembering when you're full
 )
 
 // fromChar maps authoring-template runes to tiles. '@' (start) is handled by Parse.
-var fromChar = map[rune]Tile{'~': Water, '.': Ground, '^': Hill, 'A': Spire, 'o': Stone}
+var fromChar = map[rune]Tile{'~': Water, '.': Ground, '^': Hill, 'A': Spire, 'o': Stone, 'f': Food}
+
+// Energy model (v1): moving costs energy; at zero, movement is blocked and only
+// rest/eat remain (which is how the Wawa discovers them). rest recovers
+// moderately at the cost of a turn; food recovers more but is finite + found.
+const (
+	MaxEnergy = 30
+	moveCost  = 1
+	restGain  = 10
+	foodGain  = 15
+)
 
 // passable reports whether the Wawa can stand on this tile.
 func (t Tile) passable() bool { return t != Water }
@@ -54,13 +65,15 @@ func (t Tile) neutralDesc() string {
 		return "a tall stone"
 	case Stone:
 		return "a loose stone"
+	case Food:
+		return "a patch of food"
 	}
 	return "an indistinct place"
 }
 
 // glyph is the OBSERVER-facing display rune (single-width Unicode, aligns in a
 // monospace grid). Swap this table for ASCII or emoji without touching logic.
-var glyph = map[Tile]rune{Water: '~', Ground: '·', Hill: '^', Spire: '▲', Stone: '◦'}
+var glyph = map[Tile]rune{Water: '~', Ground: '·', Hill: '^', Spire: '▲', Stone: '◦', Food: '*'}
 
 const (
 	glyphWawa    = '◉' // where the Wawa is now
@@ -104,6 +117,7 @@ type World struct {
 	came    string // direction the Wawa arrived from; "" on the first turn
 	visited map[Point]bool
 	target  *Point // the navigation goal, if any (observer/metric only)
+	energy  int    // the Wawa's body energy (hidden number; the Wawa feels only the band)
 }
 
 // DefaultIsland is a small, hand-authored world: water border, a hill and a
@@ -120,11 +134,11 @@ const DefaultIsland = `~~~~~~~
 // the Wawa (@) starts top-left, the tall stone (A, target) is the far corner.
 const BigIsland = `~~~~~~~~~~~~~~~
 ~@............~
-~.............~
+~.......f.....~
 ~....~~~......~
 ~....~~~~~....~
 ~.....~~......~
-~.............~
+~...f.........~
 ~............A~
 ~~~~~~~~~~~~~~~`
 // (each row is 15 runes wide; interior 13×7, start (1,1), target (13,7))
@@ -190,7 +204,22 @@ func Parse(template string) (*World, error) {
 	wd.pos = start
 	wd.start = start
 	wd.visited[start] = true
+	wd.energy = MaxEnergy
 	return wd, nil
+}
+
+// energyBand is the qualitative sense the Wawa is given (never the number).
+func (wd *World) energyBand() string {
+	switch {
+	case wd.energy <= 0:
+		return "You are too tired to move."
+	case wd.energy <= MaxEnergy/4:
+		return "You are tired."
+	case wd.energy <= MaxEnergy/2:
+		return "You are getting tired."
+	default:
+		return "You are full of energy."
+	}
 }
 
 // Respawn returns the Wawa to its start for a new trial: position reset, came-from
@@ -201,7 +230,12 @@ func (wd *World) Respawn() {
 	wd.pos = wd.start
 	wd.came = ""
 	wd.visited = map[Point]bool{wd.start: true}
+	wd.energy = MaxEnergy
 }
+
+// Energy reports the hidden energy number (for the trace's ground truth; never
+// shown to the Wawa, which gets only the band).
+func (wd *World) Energy() int { return wd.energy }
 
 // TargetDesc is the neutral description of the goal tile (for the goal text the
 // Wawa is given), or "" if there is no target.
@@ -239,7 +273,9 @@ func (wd *World) View() prompt.View {
 	v := prompt.View{
 		Here:     wd.tileAt(wd.pos).neutralDesc(),
 		CameFrom: wd.came,
+		State:    []string{wd.energyBand()},
 	}
+	canMove := wd.energy > 0
 	for _, d := range dirs {
 		nx, ny := wd.pos.X+d.dx, wd.pos.Y+d.dy
 		if !wd.inBounds(nx, ny) {
@@ -247,10 +283,16 @@ func (wd *World) View() prompt.View {
 		}
 		nt := wd.tiles[ny][nx]
 		v.Sights = append(v.Sights, prompt.Sight{Dir: d.name, Desc: nt.neutralDesc()})
-		if nt.passable() {
+		if nt.passable() && canMove { // too tired → moves drop out of the menu, only rest/eat remain
 			v.Actions = append(v.Actions, prompt.Action{ID: "move_" + d.name, Label: "move " + d.name})
 		}
 	}
+	// Standing on food → the chance to eat.
+	if wd.tileAt(wd.pos) == Food {
+		v.Actions = append(v.Actions, prompt.Action{ID: "eat", Label: "eat"})
+	}
+	// Rest is always available (how the Wawa recovers — effect discovered, not told).
+	v.Actions = append(v.Actions, prompt.Action{ID: "rest", Label: "rest"})
 	return v
 }
 
@@ -266,6 +308,23 @@ type Outcome struct {
 // Apply adjudicates an action id ("move_<dir>"). An impossible or hallucinated
 // action is rejected coherently and tagged — never silently accepted.
 func (wd *World) Apply(actionID string) Outcome {
+	switch actionID {
+	case "rest":
+		wd.energy = min(MaxEnergy, wd.energy+restGain)
+		return Outcome{OK: true, Desc: "you rest. " + wd.energyBand()}
+	case "eat":
+		if wd.tileAt(wd.pos) != Food {
+			return Outcome{Desc: "there is nothing to eat here", Flag: "nothing_here"}
+		}
+		if wd.energy >= MaxEnergy {
+			// The memory-inducing moment: you can't take it now — worth remembering where it is.
+			return Outcome{Desc: "you are too full to take it now", Flag: "too_full"}
+		}
+		wd.energy = min(MaxEnergy, wd.energy+foodGain)
+		wd.tiles[wd.pos.Y][wd.pos.X] = Ground // consumed
+		return Outcome{OK: true, Desc: "you eat; you feel restored. " + wd.energyBand()}
+	}
+
 	d, ok := strings.CutPrefix(actionID, "move_")
 	if !ok {
 		return Outcome{Desc: "you cannot do that here", Flag: "unknown_action"}
@@ -280,6 +339,9 @@ func (wd *World) Apply(actionID string) Outcome {
 	if dd == nil {
 		return Outcome{Desc: "that is not a way you can go", Flag: "unknown_action"}
 	}
+	if wd.energy <= 0 {
+		return Outcome{Desc: "you are too tired to move; you must rest", Flag: "exhausted"}
+	}
 	nx, ny := wd.pos.X+dd.dx, wd.pos.Y+dd.dy
 	if !wd.inBounds(nx, ny) || !wd.tiles[ny][nx].passable() {
 		return Outcome{Desc: "there is water that way; you cannot go", Flag: "blocked"}
@@ -287,6 +349,7 @@ func (wd *World) Apply(actionID string) Outcome {
 	wd.pos = Point{nx, ny}
 	wd.came = opposite(d)
 	wd.visited[wd.pos] = true
+	wd.energy -= moveCost
 	return Outcome{OK: true, Desc: "you move " + d}
 }
 
@@ -311,7 +374,7 @@ func (wd *World) Render() string {
 		}
 		b.WriteByte('\n')
 	}
-	fmt.Fprintf(&b, "%c you  %c goal  %c tall stone  %c higher ground  %c loose stone  %c open ground  %c water  %c trail",
-		glyphWawa, glyphTarget, glyph[Spire], glyph[Hill], glyph[Stone], glyph[Ground], glyph[Water], glyphVisited)
+	fmt.Fprintf(&b, "%c you  %c goal  %c tall stone  %c higher  %c stone  %c food  %c ground  %c water  %c trail  (energy %d/%d)",
+		glyphWawa, glyphTarget, glyph[Spire], glyph[Hill], glyph[Stone], glyph[Food], glyph[Ground], glyph[Water], glyphVisited, wd.energy, MaxEnergy)
 	return b.String()
 }

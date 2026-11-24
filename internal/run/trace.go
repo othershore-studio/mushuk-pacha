@@ -83,6 +83,7 @@ type worldState struct {
 	Pos      [2]int  `json:"pos"`
 	Target   *[2]int `json:"target,omitempty"`
 	AtTarget bool    `json:"at_target"`
+	Energy   int     `json:"energy"`
 }
 
 type perceptState struct {

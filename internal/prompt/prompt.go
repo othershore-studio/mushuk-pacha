@@ -53,6 +53,7 @@ type View struct {
 	Here     string   // neutral description of the current location
 	Sights   []Sight  // what's visible around (local only)
 	CameFrom string   // the direction just arrived from; "" on the first turn
+	State    []string // body senses this turn (e.g. the energy band); neutral sentences
 	Memories []Memory // engine-cued recollections to surface
 	Actions  []Action // the world-actions available this turn (order gets shuffled)
 	Goal     string   // what the Wawa is looking for (a neutral description; "" = no goal)
@@ -99,6 +100,11 @@ func Assemble(v View, rnd *rand.Rand) string {
 	if v.CameFrom != "" {
 		b.WriteString("You came from: ")
 		b.WriteString(v.CameFrom)
+		b.WriteByte('\n')
+	}
+
+	for _, s := range v.State {
+		b.WriteString(s)
 		b.WriteByte('\n')
 	}
 

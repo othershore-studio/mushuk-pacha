@@ -142,6 +142,22 @@ func (r *Runner) buildTools() {
 	r.specs["move"] = move
 	r.defs = []backend.ToolDef{move.def}
 
+	// Other world-actions (no args): rest recovers energy; eat consumes food on
+	// the current cell. Both commit the turn. Effects are discovered, not told.
+	for _, wa := range []struct{ name, desc string }{
+		{"rest", "Rest for a moment."},
+		{"eat", "Eat what is here."},
+	} {
+		wa := wa
+		spec := toolSpec{
+			def:      backend.ToolDef{Name: wa.name, Description: wa.desc, Parameters: json.RawMessage(`{"type":"object","properties":{}}`)},
+			endsTurn: true,
+			run:      func(_ int, _ json.RawMessage) (string, string) { o := r.w.Apply(wa.name); return o.Desc, o.Flag },
+		}
+		r.specs[wa.name] = spec
+		r.defs = append(r.defs, spec.def)
+	}
+
 	if r.cfg.KhipuOff {
 		return // A/B control: no memory tools at all (context-only)
 	}
@@ -406,7 +422,7 @@ func (r *Runner) cue(v prompt.View) string {
 
 func (r *Runner) worldState() *worldState {
 	p := r.w.Pos()
-	ws := &worldState{Pos: [2]int{p.X, p.Y}, AtTarget: r.w.AtTarget()}
+	ws := &worldState{Pos: [2]int{p.X, p.Y}, AtTarget: r.w.AtTarget(), Energy: r.w.Energy()}
 	if t, ok := r.w.Target(); ok {
 		ws.Target = &[2]int{t.X, t.Y}
 	}
