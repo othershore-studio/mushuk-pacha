@@ -171,7 +171,7 @@ func cmdRun(argv []string) error {
 	cap_ := fs.Int("cap", 6, "max cognitive tool calls per turn before the turn ends")
 	delay := fs.Duration("delay", 2*time.Second, "pause between turns (pacing / interrupt window)")
 	dir := fs.String("dir", "", "run directory for logs (default runs/<id>)")
-	worldName := fs.String("world", "big", "world: 'big' (Phase-2, target not visible) or 'island' (tiny)")
+	worldName := fs.String("world", "big", "world: 'big' (beacons, reach the stone), 'quest' (there-and-back: fetch the key, return to the device), or 'island' (tiny)")
 	khipuOff := fs.Bool("khipu-off", false, "A/B control: disable memory entirely (context-only)")
 	autoJournal := fs.Bool("auto-journal", false, "engine writes a place-node on each new cell (tests memory USE without initiative)")
 	noHeading := fs.Bool("no-heading", false, "disable the held-heading tool (run de-sink alone)")
@@ -185,8 +185,11 @@ func cmdRun(argv []string) error {
 		return err
 	}
 	tmpl := world.BigIsland
-	if *worldName == "island" {
+	switch *worldName {
+	case "island":
 		tmpl = world.DefaultIsland
+	case "quest":
+		tmpl = world.QuestIsland
 	}
 
 	// Ctrl-C ends the run gracefully (snapshots the Khipu, writes the end event).

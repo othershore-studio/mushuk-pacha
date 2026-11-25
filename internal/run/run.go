@@ -299,6 +299,20 @@ func (r *Runner) buildTools() {
 
 func placeKey(p world.Point) string { return fmt.Sprintf("place-%d-%d", p.X, p.Y) }
 
+// autoNoteTerminal writes the device's place-node at the start of each trial when
+// the Khipu is on, so the quest tests memory UTILITY (does recalling home enable the
+// return?) rather than INITIATIVE (does the Wawa choose to store it?). Under
+// -khipu-off there is no node, so the return gets no memory-beacon. Upsert keeps it
+// fresh against hygiene fade.
+func (r *Runner) autoNoteTerminal() {
+	if r.cfg.KhipuOff {
+		return
+	}
+	if t, ok := r.w.Terminal(); ok {
+		r.k.Remember(r.turn, placeKey(t), "the strange device where this journey began", []string{"place", "device", "home", "start"})
+	}
+}
+
 // recallNearby returns what the Khipu holds about each adjacent cell (agent-
 // initiated directional recall — memory-sourced, NOT a free preview of the world).
 func (r *Runner) recallNearby(turn int) string {
@@ -337,6 +351,7 @@ type trialResult struct {
 	reached  bool
 	moves    int
 	revisits int
+	keyTurn  int // quest: turn (within trial) the key was taken; 0 = never
 }
 
 func (t trialResult) revisitRate() float64 {
@@ -358,9 +373,11 @@ func (r *Runner) Run(ctx context.Context) error {
 	var results []trialResult
 	trial := 1
 	trialStart := 0
+	keyTurn, hadKey := 0, false // quest: when (within the trial) the key was taken
 
 	// An ablation scheduled before trial 1 is unusual but honored.
 	r.maybeAblate(trial)
+	r.autoNoteTerminal() // quest: engine notes the device so ON holds the home-memory (isolates utility from initiative)
 
 	for trial <= r.cfg.Trials && r.turn < r.cfg.MaxTurns {
 		if err := ctx.Err(); err != nil {
@@ -372,15 +389,24 @@ func (r *Runner) Run(ctx context.Context) error {
 			break
 		}
 		r.turn++
+		if !hadKey && r.w.HasKey() { // quest: mark when the key was taken (splits forward/return legs)
+			hadKey, keyTurn = true, r.turn-trialStart
+			r.printf("\n🔑 key taken at turn %d — now return to the device\n", keyTurn)
+		}
 
-		if r.w.AtTarget() {
-			res := trialResult{n: trial, turns: r.turn - trialStart, reached: true, moves: r.trialMoves, revisits: r.trialRevisits}
+		if r.w.Succeeded() {
+			res := trialResult{n: trial, turns: r.turn - trialStart, reached: true, moves: r.trialMoves, revisits: r.trialRevisits, keyTurn: keyTurn}
 			results = append(results, res)
 			r.writeTrial(res)
-			r.printf("\n★ trial %d: reached in %d turns (revisit-rate %.0f%%)\n", res.n, res.turns, 100*res.revisitRate())
+			if r.w.IsQuest() {
+				r.printf("\n★ trial %d: ROUND TRIP done in %d turns (key@%d, return %d; revisit %.0f%%)\n", res.n, res.turns, keyTurn, res.turns-keyTurn, 100*res.revisitRate())
+			} else {
+				r.printf("\n★ trial %d: reached in %d turns (revisit-rate %.0f%%)\n", res.n, res.turns, 100*res.revisitRate())
+			}
 			trial++
 			trialStart = r.turn // advance BEFORE the break so no phantom trailing trial
 			r.trialMoves, r.trialRevisits = 0, 0
+			keyTurn, hadKey = 0, false
 			if trial > r.cfg.Trials {
 				break
 			}
@@ -393,6 +419,7 @@ func (r *Runner) Run(ctx context.Context) error {
 				r.k.FadeAll(hygieneFade) // between-episodes decay: last trial's notes dim
 			}
 			r.maybeAblate(trial)
+			r.autoNoteTerminal() // re-note the device for the new trial (fresh against hygiene fade)
 			r.printf("— new trial %d (context cleared; memory kept) —\n", trial)
 		} else if r.cfg.ResetEvery > 0 && (r.turn-trialStart)%r.cfg.ResetEvery == 0 {
 			r.conv = r.conv[:1] // store-or-lose within a long trial
@@ -407,7 +434,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 	// A trial in progress when we stopped didn't reach the target.
 	if len(results) < trial && r.turn-trialStart > 0 {
-		res := trialResult{n: trial, turns: r.turn - trialStart, reached: false, moves: r.trialMoves, revisits: r.trialRevisits}
+		res := trialResult{n: trial, turns: r.turn - trialStart, reached: false, moves: r.trialMoves, revisits: r.trialRevisits, keyTurn: keyTurn}
 		results = append(results, res)
 		r.writeTrial(res)
 	}
@@ -422,7 +449,7 @@ func (r *Runner) Run(ctx context.Context) error {
 
 func (r *Runner) writeTrial(res trialResult) {
 	r.trace.write(traceRecord{Run: r.cfg.RunID, Seed: r.cfg.Seed, Turn: r.turn, Event: "trial", T: nowRFC3339(),
-		Trial: &trialInfo{N: res.n, Turns: res.turns, Reached: res.reached, Moves: res.moves, Revisits: res.revisits, RevisitRate: res.revisitRate()},
+		Trial: &trialInfo{N: res.n, Turns: res.turns, Reached: res.reached, Moves: res.moves, Revisits: res.revisits, RevisitRate: res.revisitRate(), KeyTurn: res.keyTurn},
 		World: r.worldState()})
 }
 
@@ -504,6 +531,18 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 		v.State = append(v.State, "You recently recalled: "+carry)
 	}
 	r.recalled = ""
+	// Return memory-beacon (quest): once the key is taken, surface the remembered
+	// bearing to the device — but ONLY if the Khipu actually holds its place-node
+	// (auto-noted at trial start when khipu is on). Off has no node => blind return.
+	if !r.cfg.KhipuOff {
+		if t, okT := r.w.Terminal(); okT {
+			if _, ok := r.k.Get(placeKey(t)); ok {
+				if line, okL := r.w.TerminalBeaconLine(); okL {
+					v.State = append(v.State, line)
+				}
+			}
+		}
+	}
 	recalled := []string{}
 	if !r.cfg.KhipuOff { // auto-inject the closest memories (the engine-cued recall)
 		surfaced := r.k.Surface(r.cue(v), 4, r.rnd)
@@ -701,7 +740,7 @@ func featureTag(desc string) string {
 
 func (r *Runner) worldState() *worldState {
 	p := r.w.Pos()
-	ws := &worldState{Pos: [2]int{p.X, p.Y}, AtTarget: r.w.AtTarget(), Energy: r.w.Energy()}
+	ws := &worldState{Pos: [2]int{p.X, p.Y}, AtTarget: r.w.AtTarget(), Energy: r.w.Energy(), HasKey: r.w.HasKey()}
 	if t, ok := r.w.Target(); ok {
 		ws.Target = &[2]int{t.X, t.Y}
 	}

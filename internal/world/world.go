@@ -37,10 +37,11 @@ const (
 	Spider // a threat: entering it bites (energy) and sets the breadcrumb "escaping a spider"
 	Mountain // a tall landmark, impassable; a far-visible beacon for orientation
 	Tree     // a tall lone tree, impassable; a far-visible beacon for orientation
+	Terminal // a device at the start; passable (the Wawa stands on it), NOT a beacon — the there-and-back return target
 )
 
 // fromChar maps authoring-template runes to tiles. '@' (start) is handled by Parse.
-var fromChar = map[rune]Tile{'~': Water, '.': Ground, '^': Hill, 'A': Spire, 'o': Stone, 'f': Food, 'c': Clue, 'S': Spider, 'M': Mountain, 'T': Tree}
+var fromChar = map[rune]Tile{'~': Water, '.': Ground, '^': Hill, 'A': Spire, 'o': Stone, 'f': Food, 'c': Clue, 'S': Spider, 'M': Mountain, 'T': Tree, 'D': Terminal}
 
 // Energy model (v1): moving costs energy; at zero, movement is blocked and only
 // rest/eat remain (which is how the Wawa discovers them). rest recovers
@@ -86,13 +87,15 @@ func (t Tile) neutralDesc() string {
 		return "a great mountain"
 	case Tree:
 		return "a lone tall tree"
+	case Terminal:
+		return "a strange device"
 	}
 	return "an indistinct place"
 }
 
 // glyph is the OBSERVER-facing display rune (single-width Unicode, aligns in a
 // monospace grid). Swap this table for ASCII or emoji without touching logic.
-var glyph = map[Tile]rune{Water: '~', Ground: '·', Hill: '^', Spire: '▲', Stone: '◦', Food: '*', Clue: '?', Spider: 'S', Mountain: 'M', Tree: 'T'}
+var glyph = map[Tile]rune{Water: '~', Ground: '·', Hill: '^', Spire: '▲', Stone: '◦', Food: '*', Clue: '?', Spider: 'S', Mountain: 'M', Tree: 'T', Terminal: 'D'}
 
 const (
 	glyphWawa    = '◉' // where the Wawa is now
@@ -156,6 +159,12 @@ type World struct {
 	beacons        []Beacon // tall landmarks visible from afar (orientation / triangulation)
 	prevBeaconDist []int    // per-beacon Chebyshev distance snapshotted at the last turn's start (for the closer/farther trend); nil until the first Apply
 	sunDir         string   // the sun's compass direction — a global orientation anchor (fixed for now; day/night later)
+	// There-and-back quest (set when a Terminal tile is present):
+	terminal     Point // the device's cell — the return target; NOT a beacon, so homing back needs memory
+	hasTerminal  bool  // this world is a quest world
+	hasKey       bool  // the Wawa has taken the key (reached the Spire) and must now return to the terminal
+	prevTermDist int   // Manhattan distance to the terminal at the last turn's start (for the memory-beacon trend)
+	haveTermPrev bool  // whether prevTermDist is set yet (false on the first turn of a trial)
 }
 
 // DefaultIsland is a small, hand-authored world: water border, a hill and a
@@ -192,6 +201,26 @@ const BigIsland = `~~~~~~~~~~~~~~~
 // actionable STRATEGY — follow the water's edge to a far shore — without being a
 // compass heading. Operational, not a riddle, not a heading.
 var BigIslandClues = []string{"the tall stone you seek rests at the foot of the great mountain; keep the mountain before you."}
+
+// QuestIsland is the there-and-back world: BigIsland's layout, but the start cell
+// is a Terminal (D). The Wawa begins on the device, must fetch the key at the foot
+// of the great mountain (the Spire A, gradient-guided by the beacons), then RETURN
+// to the device to use it. The terminal is NOT a beacon — it has no live gradient —
+// so the return leg is navigable only from a remembered home-bearing. The forward
+// leg favours no memory (follow the mountain); the return leg favours memory (recall
+// the device) — the inversion that finally makes the Khipu load-bearing. No clue
+// tile: the terminal (via the injected goal) is the quest-giver.
+const QuestIsland = `~~~~~~~~~~~~~~~
+~D...........T~
+~.......f.....~
+~....~~~......~
+~....~~~~~....~
+~.....~~......~
+~...f....S...M~
+~............A~
+~~~~~~~~~~~~~~~`
+// (start/terminal D (1,1), key/Spire A (13,7), mountain M (13,6), tree T (13,1),
+//  food (8,2)+(4,6), spider (9,6).)
 
 // Parse builds a World from a drawn template. Recognized runes: ~ water, . open
 // ground, ^ higher ground, A a tall stone (set as the target), o a loose stone,
@@ -237,6 +266,13 @@ func Parse(template string) (*World, error) {
 			}
 			if t == Spire || t == Mountain || t == Tree { // tall → a far-visible beacon
 				wd.beacons = append(wd.beacons, Beacon{Name: t.neutralDesc(), P: Point{x, y}})
+			}
+			if t == Terminal { // the there-and-back device; the Wawa starts on it
+				wd.terminal = Point{x, y}
+				wd.hasTerminal = true
+				if start.X < 0 {
+					start = Point{x, y}
+				}
 			}
 			if t == Clue {
 				wd.cluePos = append(wd.cluePos, Point{x, y})
@@ -329,6 +365,8 @@ func (wd *World) Respawn() {
 	wd.restsSinceProgress = 0
 	wd.recentEvent = ""
 	wd.prevBeaconDist = nil // the warmer/colder trend restarts each trial (no carry-over)
+	wd.hasKey = false       // each trial is a fresh round trip
+	wd.haveTermPrev = false
 	wd.readClues = map[Point]bool{} // clues are re-readable once per trial
 	wd.tiles = cloneTiles(wd.initial) // consumed food etc. return — trials are comparable
 }
@@ -346,10 +384,16 @@ func (wd *World) TargetDesc() string {
 	return wd.tileAt(*wd.target).neutralDesc()
 }
 
-// GoalDesc is the goal text the Wawa is given: the target's neutral description,
-// framed relative to a landmark when one stands near it ("...at the foot of the
-// great mountain") so the beacon doubles as a homing reference from turn one.
+// GoalDesc is the goal text the Wawa is given, framed relative to a landmark so the
+// beacon doubles as a homing reference. In a quest world it flips at the key: fetch
+// the key (gradient-guided), then return to the device (memory-guided).
 func (wd *World) GoalDesc() string {
+	if wd.hasTerminal {
+		if wd.hasKey {
+			return "the strange device where you began, to use the key"
+		}
+		return "a key, at the foot of the great mountain"
+	}
 	base := wd.TargetDesc()
 	if base == "" {
 		return ""
@@ -362,18 +406,65 @@ func (wd *World) GoalDesc() string {
 	return base
 }
 
+// --- there-and-back quest accessors ---
+
+// IsQuest reports whether this world has a terminal (the there-and-back objective).
+func (wd *World) IsQuest() bool { return wd.hasTerminal }
+
+// HasKey reports whether the Wawa has taken the key (the return leg is in progress).
+func (wd *World) HasKey() bool { return wd.hasKey }
+
+// Terminal returns the device's cell (the return target), and whether this is a quest.
+func (wd *World) Terminal() (Point, bool) { return wd.terminal, wd.hasTerminal }
+
+// QuestDone reports round-trip completion: key taken AND back at the device.
+func (wd *World) QuestDone() bool { return wd.hasTerminal && wd.hasKey && wd.pos == wd.terminal }
+
+// Succeeded is the trial-success condition: the round trip for a quest world, else
+// reaching the target.
+func (wd *World) Succeeded() bool {
+	if wd.hasTerminal {
+		return wd.QuestDone()
+	}
+	return wd.AtTarget()
+}
+
+// TerminalBeaconLine renders the return memory-beacon: once the key is taken, the
+// device (not a world beacon) can only be homed on from a remembered bearing. The
+// engine owns the coordinate; the run loop surfaces this ONLY when the Khipu holds
+// the device's place-node (so -khipu-off never sees it). ok is false before the key
+// or when standing on the device.
+func (wd *World) TerminalBeaconLine() (string, bool) {
+	if !wd.hasTerminal || !wd.hasKey || wd.pos == wd.terminal {
+		return "", false
+	}
+	d := manhattan(wd.pos, wd.terminal)
+	line := "You remember the strange device lies to the " + compassTo(wd.pos, wd.terminal) + ", " + beaconBand(d) +
+		" (about " + strconv.Itoa(coarseDist(d)) + " away)"
+	if wd.haveTermPrev {
+		if tr := beaconTrend(d, wd.prevTermDist); tr != "" {
+			line += ", " + tr
+		}
+	}
+	return line + ".", true
+}
+
 // snapshotBeacons records the Wawa's current Chebyshev distance to each beacon.
 // Called at the top of each Apply; the next View compares against it for the trend.
 func (wd *World) snapshotBeacons() {
-	if len(wd.beacons) == 0 {
+	if len(wd.beacons) > 0 {
+		if len(wd.prevBeaconDist) != len(wd.beacons) {
+			wd.prevBeaconDist = make([]int, len(wd.beacons))
+		}
+		for i, b := range wd.beacons {
+			wd.prevBeaconDist[i] = manhattan(wd.pos, b.P)
+		}
+	} else {
 		wd.prevBeaconDist = nil
-		return
 	}
-	if len(wd.prevBeaconDist) != len(wd.beacons) {
-		wd.prevBeaconDist = make([]int, len(wd.beacons))
-	}
-	for i, b := range wd.beacons {
-		wd.prevBeaconDist[i] = manhattan(wd.pos, b.P)
+	if wd.hasTerminal { // the return memory-beacon trend tracks the terminal the same way
+		wd.prevTermDist = manhattan(wd.pos, wd.terminal)
+		wd.haveTermPrev = true
 	}
 }
 
@@ -616,6 +707,14 @@ func (wd *World) Apply(actionID string) Outcome {
 	wd.came = opposite(d)
 	wd.visited[dest] = true
 
+	// Quest: stepping onto the Spire (the key, at the mountain's foot) takes it and
+	// flips the objective to the return. Guarded so it fires exactly once.
+	keySuffix := ""
+	if wd.hasTerminal && !wd.hasKey && wd.target != nil && dest == *wd.target {
+		wd.hasKey = true
+		keySuffix = " You take the key — now return to where you began."
+	}
+
 	if wd.tiles[ny][nx] == Spider { // ...and a bite sets a fresh one for next turn's breadcrumb
 		wd.energy = max(0, wd.energy-spiderBite)
 		wd.recentEvent = "escaping a spider"
@@ -627,11 +726,11 @@ func (wd *World) Apply(actionID string) Outcome {
 		// drain. (The old extra drain fed a revisit→rest death-spiral.) Energy is now
 		// purely the survival loop; efficiency pressure is informational.
 		wd.energy = max(0, wd.energy-moveCost)
-		return Outcome{OK: true, Revisit: true, Desc: "you move " + d + ", but you have been here before — it is wearying"}
+		return Outcome{OK: true, Revisit: true, Desc: "you move " + d + ", but you have been here before — it is wearying" + keySuffix}
 	}
 	wd.energy = max(0, wd.energy-moveCost)
 	wd.restsSinceProgress = 0 // a new cell refreshes rest
-	return Outcome{OK: true, Desc: "you move " + d}
+	return Outcome{OK: true, Desc: "you move " + d + keySuffix}
 }
 
 // Render draws the OBSERVER god's-eye map (never shown to the Wawa): the grid in
@@ -655,7 +754,14 @@ func (wd *World) Render() string {
 		}
 		b.WriteByte('\n')
 	}
-	fmt.Fprintf(&b, "%c you  %c goal  %c tall stone  %c mountain  %c tree  %c food  %c clue  %c spider  %c ground  %c water  %c trail  (energy %d/%d)",
-		glyphWawa, glyphTarget, glyph[Spire], glyph[Mountain], glyph[Tree], glyph[Food], glyph[Clue], glyph[Spider], glyph[Ground], glyph[Water], glyphVisited, wd.energy, MaxEnergy)
+	fmt.Fprintf(&b, "%c you  %c goal  %c tall stone  %c mountain  %c tree  %c device  %c food  %c clue  %c spider  %c ground  %c water  %c trail  (energy %d/%d)",
+		glyphWawa, glyphTarget, glyph[Spire], glyph[Mountain], glyph[Tree], glyph[Terminal], glyph[Food], glyph[Clue], glyph[Spider], glyph[Ground], glyph[Water], glyphVisited, wd.energy, MaxEnergy)
+	if wd.hasTerminal {
+		key := "not yet"
+		if wd.hasKey {
+			key = "taken — returning"
+		}
+		fmt.Fprintf(&b, "  [quest: key %s]", key)
+	}
 	return b.String()
 }

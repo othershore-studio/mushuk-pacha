@@ -80,6 +80,7 @@ type trialInfo struct {
 	Moves    int     `json:"moves"`
 	Revisits int     `json:"revisits"`
 	RevisitRate float64 `json:"revisit_rate"` // revisits / moves — the direct "using spatial memory?" metric
+	KeyTurn  int     `json:"key_turn,omitempty"` // quest: turn (within the trial) the key was taken; 0 = never. Return leg = turns - key_turn.
 }
 
 type worldState struct {
@@ -87,6 +88,7 @@ type worldState struct {
 	Target   *[2]int `json:"target,omitempty"`
 	AtTarget bool    `json:"at_target"`
 	Energy   int     `json:"energy"`
+	HasKey   bool    `json:"has_key,omitempty"` // quest: the Wawa is carrying the key (return leg in progress)
 }
 
 type perceptState struct {

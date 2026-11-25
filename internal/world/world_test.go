@@ -394,6 +394,85 @@ func TestSpider_BiteAndBreadcrumb(t *testing.T) {
 	}
 }
 
+// The there-and-back quest: start on the device, take the key at the stone, return
+// to the device. The goal flips at the key, and the return memory-beacon (bearing to
+// the device) appears only after the key and only while away from it.
+func TestQuest_RoundTrip(t *testing.T) {
+	w, err := world.Parse("~~~~\n~DA~\n~~~~") // device (1,1) = start, stone/key (2,1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !w.IsQuest() {
+		t.Fatal("a world with a device should be a quest")
+	}
+	if term, ok := w.Terminal(); !ok || term != (world.Point{X: 1, Y: 1}) {
+		t.Fatalf("terminal = %v,%v, want {1,1},true", term, ok)
+	}
+	if w.Pos() != (world.Point{X: 1, Y: 1}) {
+		t.Fatalf("the Wawa should start on the device, got %v", w.Pos())
+	}
+	if w.HasKey() || w.QuestDone() {
+		t.Fatal("at start: no key, not done")
+	}
+	if g := w.GoalDesc(); !strings.Contains(g, "key") {
+		t.Errorf("forward goal should name the key, got %q", g)
+	}
+	if _, ok := w.TerminalBeaconLine(); ok {
+		t.Error("no return memory-beacon before the key is taken")
+	}
+	// Take the key.
+	o := w.Apply("move_east")
+	if !o.OK || !w.HasKey() {
+		t.Fatalf("stepping onto the stone should take the key: %+v", o)
+	}
+	if !strings.Contains(o.Desc, "key") {
+		t.Errorf("key pickup should be announced: %q", o.Desc)
+	}
+	if w.QuestDone() {
+		t.Error("not done yet — must return to the device")
+	}
+	if g := w.GoalDesc(); !strings.Contains(g, "device") {
+		t.Errorf("goal should flip to the device, got %q", g)
+	}
+	// Return memory-beacon now points west (home) — the remembered bearing.
+	line, ok := w.TerminalBeaconLine()
+	if !ok || !strings.Contains(line, "west") || !strings.Contains(line, "device") {
+		t.Errorf("return beacon should point west to the device, got %q,%v", line, ok)
+	}
+	// Return.
+	w.Apply("move_west")
+	if !w.QuestDone() {
+		t.Fatalf("back at the device with the key should complete the quest: pos=%v key=%v", w.Pos(), w.HasKey())
+	}
+	if _, ok := w.TerminalBeaconLine(); ok {
+		t.Error("standing on the device: no return beacon")
+	}
+	// Respawn resets the round trip.
+	w.Respawn()
+	if w.HasKey() || w.QuestDone() {
+		t.Error("Respawn should reset the key and the quest")
+	}
+}
+
+func TestQuest_IslandParse(t *testing.T) {
+	w, err := world.Parse(world.QuestIsland)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !w.IsQuest() {
+		t.Fatal("QuestIsland should be a quest world")
+	}
+	if term, _ := w.Terminal(); term != (world.Point{X: 1, Y: 1}) {
+		t.Errorf("terminal/start = %v, want {1,1}", term)
+	}
+	if w.Pos() != (world.Point{X: 1, Y: 1}) {
+		t.Errorf("start = %v, want {1,1}", w.Pos())
+	}
+	if tgt, ok := w.Target(); !ok || tgt != (world.Point{X: 13, Y: 7}) {
+		t.Errorf("key/target = %v,%v, want {13,7},true", tgt, ok)
+	}
+}
+
 func hasAction(v prompt.View, id string) bool {
 	for _, a := range v.Actions {
 		if a.ID == id {
