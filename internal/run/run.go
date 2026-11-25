@@ -115,6 +115,8 @@ type Runner struct {
 	terminalChecked bool   // the agent has examined the device (unlocks the commit action)
 	commitName      string // the commit action's tool name for this run (varies with CommitAs)
 	commitLabel     string // the commit action's menu label for this run
+	pin             string // the per-run unlock PIN (seeded) — the device states it at the start; needed at the return to unlock
+	unlocked        bool   // the terminal has been unlocked with the correct PIN (= quest success in emergent mode)
 }
 
 const stuckNudgeAt = 3 // after this many stuck tries in one direction, nudge a rethink
@@ -151,6 +153,11 @@ func New(be backend.Backend, cfg Config) (*Runner, error) {
 		specs: map[string]toolSpec{},
 		trace: tr, raw: rw, out: os.Stdout,
 	}
+	// Per-run unlock PIN — seeded (reproducible) but derived off a separate stream so it
+	// does not disturb the menu-shuffle RNG. Arbitrary 4 digits: it cannot be inferred
+	// from the scene or injected — the only way to have it at the return is to have kept it.
+	pinRand := rand.New(rand.NewSource(cfg.Seed ^ 0x50494e))
+	r.pin = fmt.Sprintf("%04d", pinRand.Intn(10000))
 	r.buildTools()
 	r.conv = []backend.Message{{Role: backend.RoleSystem, Content: prompt.SystemPrompt}}
 	return r, nil
@@ -251,14 +258,15 @@ func (r *Runner) buildTools() {
 				}
 				r.terminalChecked = true
 				// AUTO-ENCODING ("can't unsee"): using the device IS recording its message —
-				// perception encodes involuntarily, so the instruction survives the no-context
-				// wipe and is in memory when the agent sets its goal (instead of evaporating,
-				// which made it set a goal from whatever beacon was in view). Tagged so it
-				// surfaces by cue while near the device.
+				// perception encodes involuntarily, so the instruction + the PIN survive the
+				// no-context wipe. The PIN is the non-injectable token: stated once here, needed
+				// at the return to unlock, arbitrary — only memory can carry it.
 				if !r.cfg.KhipuOff {
-					r.k.Remember(turn, "device-message", "The device showed that the key lies at the foot of the great mountain.", []string{"device", "key", "mountain", "message"})
+					r.k.Remember(turn, "device-message",
+						"The device: the key lies at the foot of the great mountain; to unlock, enter PIN "+r.pin+" when you return with the key.",
+						[]string{"device", "key", "mountain", "pin", "unlock", "message"})
 				}
-				return "You use the device, but it seems to need a key you do not have. Still, its screen lights up and shows where the key may lie: at the foot of the great mountain.", ""
+				return "You use the device. It is locked and needs a key you do not have. Its screen shows: the key lies at the foot of the great mountain — and when you return here with it, enter PIN " + r.pin + " to unlock.", ""
 			},
 		}
 		// The commit action, framed per CommitAs — the variable under test. Mechanic is
@@ -301,7 +309,37 @@ func (r *Runner) buildTools() {
 				return confirm + val, ""
 			},
 		}
-		r.defs = append(r.defs, r.specs["check_terminal"].def, r.specs[name].def)
+		// unlock — enter the PIN at the device, on the return, with the key. The agent must
+		// produce the exact digits: the test of whether it recalled the per-run PIN.
+		r.specs["unlock"] = toolSpec{
+			def: backend.ToolDef{Name: "unlock", Description: "Enter the PIN to unlock the device (needs the key, at the device).",
+				Parameters: json.RawMessage(`{"type":"object","properties":{"pin":{"type":"string","description":"the PIN the device gave you"}},"required":["pin"]}`)},
+			run: func(_ int, args json.RawMessage) (string, string) {
+				if !r.w.HasKey() {
+					return "you have no key; the device stays locked", "no_key"
+				}
+				if t, ok := r.w.Terminal(); !ok || r.w.Pos() != t {
+					return "there is no device here to unlock", "nothing_here"
+				}
+				var m map[string]any
+				_ = json.Unmarshal(args, &m)
+				entered := ""
+				for _, v := range m {
+					switch x := v.(type) {
+					case string:
+						entered = x
+					case float64:
+						entered = fmt.Sprintf("%.0f", x)
+					}
+				}
+				if onlyDigits(entered) == r.pin {
+					r.unlocked = true
+					return "the PIN is correct — the device unlocks. Your task is complete.", ""
+				}
+				return "that PIN is not correct", "wrong_pin"
+			},
+		}
+		r.defs = append(r.defs, r.specs["check_terminal"].def, r.specs[name].def, r.specs["unlock"].def)
 	}
 
 	if r.cfg.KhipuOff {
@@ -467,7 +505,11 @@ func (r *Runner) Run(ctx context.Context) error {
 			r.printf("\n🔑 key taken at turn %d — now return to the device\n", keyTurn)
 		}
 
-		if r.w.Succeeded() {
+		done := r.w.Succeeded()
+		if r.cfg.EmergentGoal {
+			done = r.unlocked // emergent mode: success = unlocked the device with the recalled PIN
+		}
+		if done {
 			res := trialResult{n: trial, turns: r.turn - trialStart, reached: true, moves: r.trialMoves, revisits: r.trialRevisits, keyTurn: keyTurn}
 			results = append(results, res)
 			r.writeTrial(res)
@@ -488,6 +530,7 @@ func (r *Runner) Run(ctx context.Context) error {
 			r.conv = r.conv[:1]
 			r.heading, r.recalled = "", "" // fresh episode: the Khipu is the only cross-trial bridge
 			r.stuckDir, r.stuckStreak = "", 0
+			r.terminalChecked, r.unlocked = false, false // fresh round trip (the device message persists in the Khipu)
 			if r.cfg.Hygiene {
 				r.k.FadeAll(hygieneFade) // between-episodes decay: last trial's notes dim
 			}
@@ -658,6 +701,9 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 		}
 		if r.terminalChecked {
 			v.Actions = append(v.Actions, prompt.Action{ID: r.commitName, Label: r.commitLabel})
+		}
+		if t, ok := r.w.Terminal(); ok && r.w.Pos() == t && r.w.HasKey() && !r.unlocked {
+			v.Actions = append(v.Actions, prompt.Action{ID: "unlock", Label: "unlock the device with the PIN"})
 		}
 	}
 	promptText := prompt.Assemble(v, r.rnd)
@@ -933,6 +979,16 @@ func toolNames(defs []backend.ToolDef) []string {
 		out = append(out, d.Name)
 	}
 	return out
+}
+
+func onlyDigits(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 func trim(s string, n int) string {
