@@ -299,16 +299,16 @@ func TestBeacon_BearingDistanceAndTrend(t *testing.T) {
 	}
 }
 
-// The sun is always present as a global orientation anchor.
+// The sun is always present (the felt passage of time). At turn 0 it reads as dawn.
 func TestBeacon_SunAlwaysPresent(t *testing.T) {
 	var found bool
 	for _, s := range island(t).View().State {
-		if strings.Contains(s, "The sun hangs low in the east") {
+		if strings.Contains(s, "sun") && strings.Contains(s, "east") {
 			found = true
 		}
 	}
 	if !found {
-		t.Error("every View should carry the sun as a global orientation anchor")
+		t.Error("every View should carry the sun line (dawn at turn 0)")
 	}
 }
 

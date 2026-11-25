@@ -158,7 +158,7 @@ type World struct {
 	recentEvent string           // the last salient event, shown ONCE in the next breadcrumb ("escaping a spider")
 	beacons        []Beacon // tall landmarks visible from afar (orientation / triangulation)
 	prevBeaconDist []int    // per-beacon Chebyshev distance snapshotted at the last turn's start (for the closer/farther trend); nil until the first Apply
-	sunDir         string   // the sun's compass direction — a global orientation anchor (fixed for now; day/night later)
+	dayTurn        int      // turns elapsed THIS trial — drives the sun's arc (the felt passage of time); reset each trial
 	// There-and-back quest (set when a Terminal tile is present):
 	terminal     Point // the device's cell — the return target; NOT a beacon, so homing back needs memory
 	hasTerminal  bool  // this world is a quest world
@@ -297,7 +297,6 @@ func Parse(template string) (*World, error) {
 	wd.start = start
 	wd.visited[start] = true
 	wd.energy = MaxEnergy
-	wd.sunDir = "east" // a fixed global orientation anchor for now; arcs with time in a later phase
 	wd.initial = cloneTiles(wd.tiles) // snapshot so each trial starts from the same world
 	return wd, nil
 }
@@ -365,6 +364,7 @@ func (wd *World) Respawn() {
 	wd.restsSinceProgress = 0
 	wd.recentEvent = ""
 	wd.prevBeaconDist = nil // the warmer/colder trend restarts each trial (no carry-over)
+	wd.dayTurn = 0          // a fresh day each trial
 	wd.hasKey = false       // each trial is a fresh round trip
 	wd.haveTermPrev = false
 	wd.readClues = map[Point]bool{} // clues are re-readable once per trial
@@ -525,12 +525,11 @@ func (wd *World) View() prompt.View {
 	// Rest is always available (how the Wawa recovers — effect discovered, not told).
 	v.Actions = append(v.Actions, prompt.Action{ID: "rest", Label: "rest"})
 
-	// The sun: a constant global orientation anchor (fixed for now; it will arc with
-	// a day/night cycle in a later phase, at which point night removes it and the
-	// beacons, making the Khipu the only guide).
-	if wd.sunDir != "" {
-		v.State = append(v.State, "The sun hangs low in the "+wd.sunDir+".")
-	}
+	// The sun's arc = the felt passage of time: a diegetic, identity-neutral clock so a
+	// turn reads as "present in a journey", not a fresh start, and a repeated action can
+	// register as time spent. (Night does not yet hide the beacons — that is a later,
+	// separately-tested increment.)
+	v.State = append(v.State, sunLine(wd.dayTurn))
 	// Tall landmarks, visible map-wide: bearing + a rough (fuzzy) distance + whether
 	// the Wawa is gaining on them since last turn. This is the allocentric frame and
 	// the warmer/colder signal a purely-egocentric agent lacks — the fix for the
@@ -551,6 +550,27 @@ func (wd *World) View() prompt.View {
 	}
 	return v
 }
+
+// sunPhases describe the sun's arc across a trial — a diegetic, identity-neutral clock
+// giving the Wawa a felt sense of time passing. A full cycle is len*sunPhaseLen turns;
+// it repeats (a new day) for a long journey.
+var sunPhases = []string{
+	"The sun is low in the east; the day is new.",
+	"The sun has climbed higher in the east.",
+	"The sun stands high overhead; the day is half gone.",
+	"The sun has slipped past its height, toward the west.",
+	"The sun hangs low in the west; the day grows late.",
+	"The sun is all but gone; the day is nearly spent.",
+}
+
+const sunPhaseLen = 6 // turns per phase
+
+func sunLine(dayTurn int) string { return sunPhases[(dayTurn/sunPhaseLen)%len(sunPhases)] }
+
+// AdvanceTime moves the clock one turn (the sun's arc). The run loop calls it once per
+// turn — EVERY turn, whether or not a world-action committed — so time passes even
+// while the Wawa dithers (which is what a sense of time is for).
+func (wd *World) AdvanceTime() { wd.dayTurn++ }
 
 // beaconBand is the coarse apparent-distance word for a beacon (people judge "far",
 // not exact cells).

@@ -50,6 +50,8 @@ type Config struct {
 	NoHeading     bool // disable the held-heading tool (run de-sink alone, for attribution)
 	Hygiene       bool // memory hygiene: fade salience between trials + honest (hazy) recall of faded places
 	Temp          float64 // sampling temperature in effect (recorded in the trace for reproducibility)
+	EmergentGoal  bool    // probe: give NO goal; the agent must `check the device` (diegetic quest-giver) then `set a goal`. Tests whether the loop fires when offered as menu options.
+	CommitAs      string  // probe: the WORD framing the commit action — "goal" (default), "memory", or "journal". Tests whether the label drives whether the model engages it (goal = in-distribution; memory/journal maybe not).
 	KeepContext   bool // keep accumulating chat history across turns (the old mode). Default false =
 	//                    "only the current information": each turn is fresh (system + senses + surfaced
 	//                    memories), so the Khipu is the SOLE thread of continuity across turns — the
@@ -109,6 +111,11 @@ type Runner struct {
 	lastMoveDir string // direction attempted this turn ("" = no move attempted)
 	stuckDir    string // the direction it keeps failing to go
 	stuckStreak int    // consecutive turns stuck trying stuckDir
+	// EmergentGoal probe state:
+	terminalChecked bool   // the agent has examined the device (unlocks the commit action)
+	agentGoal       string // what the agent committed to ("" = none yet)
+	commitName      string // the commit action's tool name for this run (varies with CommitAs)
+	commitLabel     string // the commit action's menu label for this run
 }
 
 const stuckNudgeAt = 3 // after this many stuck tries in one direction, nudge a rethink
@@ -229,6 +236,62 @@ func (r *Runner) buildTools() {
 			},
 		}
 		r.defs = append(r.defs, r.specs["set_heading"].def)
+	}
+
+	// EmergentGoal probe: the diegetic quest-giver loop. `check_terminal` examines the
+	// device (only where one is present) and reveals the key's location; it unlocks
+	// `set_goal`, with which the agent commits an objective (which then becomes the
+	// injected goal). Registered before the KhipuOff return so the probe can run with
+	// memory off. Both are cognitive (free, intra-turn).
+	if r.cfg.EmergentGoal {
+		r.specs["check_terminal"] = toolSpec{
+			def: backend.ToolDef{Name: "check_terminal", Description: "Examine the strange device here.", Parameters: emptyObj},
+			run: func(_ int, _ json.RawMessage) (string, string) {
+				if t, ok := r.w.Terminal(); !ok || r.w.Pos() != t {
+					return "there is no device here", "nothing_here"
+				}
+				r.terminalChecked = true
+				return "You use the device, but it seems to need a key you do not have. Still, its screen lights up and shows where the key may lie: at the foot of the great mountain.", ""
+			},
+		}
+		// The commit action, framed per CommitAs — the variable under test. Mechanic is
+		// identical (record a string that becomes the injected goal); only the WORD the
+		// model sees (tool name, description, menu label, param) changes.
+		name, desc, label, param, confirm := "set_goal", "Decide what you will seek from here on.", "set a goal", "goal", "you resolve to seek: "
+		switch r.cfg.CommitAs {
+		case "memory":
+			name, desc, label, param, confirm = "save_memory", "Save this as a memory you can keep.", "save a memory", "note", "you save the memory: "
+		case "journal":
+			name, desc, label, param, confirm = "write_journal", "Write this down in your journal.", "save a journal", "entry", "you write in your journal: "
+		case "record":
+			name, desc, label, param, confirm = "record_this", "Record this so you keep it.", "record this", "text", "you record: "
+		case "note":
+			name, desc, label, param, confirm = "take_note", "Take a note of this.", "take a note", "note", "you take a note: "
+		}
+		r.commitName, r.commitLabel = name, label
+		schema := json.RawMessage(`{"type":"object","properties":{"` + param + `":{"type":"string"}},"required":["` + param + `"]}`)
+		r.specs[name] = toolSpec{
+			def: backend.ToolDef{Name: name, Description: desc, Parameters: schema},
+			run: func(_ int, args json.RawMessage) (string, string) {
+				var m map[string]any
+				if json.Unmarshal(args, &m) != nil {
+					return "nothing given", "bad_args"
+				}
+				val := ""
+				for _, v := range m {
+					if s, ok := v.(string); ok && strings.TrimSpace(s) != "" {
+						val = strings.TrimSpace(s)
+						break
+					}
+				}
+				if val == "" {
+					return "nothing given", "bad_args"
+				}
+				r.agentGoal = val
+				return confirm + val, ""
+			},
+		}
+		r.defs = append(r.defs, r.specs["check_terminal"].def, r.specs[name].def)
 	}
 
 	if r.cfg.KhipuOff {
@@ -516,7 +579,11 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	r.lastMoveDir = ""
 	posBefore := r.w.Pos()
 	v := r.w.View()
-	v.Goal = r.w.GoalDesc()
+	if r.cfg.EmergentGoal {
+		v.Goal = r.agentGoal // NO goal is given; it is empty until the agent sets one via the device
+	} else {
+		v.Goal = r.w.GoalDesc()
+	}
 	// Engine error-monitoring: if it has been stuck trying the same move, say so.
 	if r.stuckStreak >= stuckNudgeAt {
 		v.State = append(v.State, "You have tried to move "+r.stuckDir+" several times and cannot — it is not working. Try a different way.")
@@ -565,6 +632,16 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	// set_heading is navigation scaffold, not memory → offered even under -khipu-off.
 	if !r.cfg.NoHeading {
 		v.Actions = append(v.Actions, prompt.Action{ID: "set_heading", Label: "decide or change your plan"})
+	}
+	// EmergentGoal probe: surface the quest-giver loop as menu options. `check the
+	// device` only while standing on it and not yet checked; `set a goal` once checked.
+	if r.cfg.EmergentGoal {
+		if t, ok := r.w.Terminal(); ok && r.w.Pos() == t && !r.terminalChecked {
+			v.Actions = append(v.Actions, prompt.Action{ID: "check_terminal", Label: "check the strange device"})
+		}
+		if r.terminalChecked {
+			v.Actions = append(v.Actions, prompt.Action{ID: r.commitName, Label: r.commitLabel})
+		}
 	}
 	promptText := prompt.Assemble(v, r.rnd)
 	if !r.cfg.KeepContext {
@@ -656,6 +733,7 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 		Acts:    acts,
 		Model:   &mi,
 	})
+	r.w.AdvanceTime() // the sun moves one turn — every turn, even a dithering one
 	return committed, nil
 }
 

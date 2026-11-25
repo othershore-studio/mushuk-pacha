@@ -181,6 +181,8 @@ func cmdRun(argv []string) error {
 	quiet := fs.Bool("quiet", false, "suppress the live render")
 	temp := fs.Float64("temp", 0.3, "sampling temperature — the Wawa's 'character' (low = stable). Swept to study temp↔stability")
 	minP := fs.Float64("min-p", 0, "min_p sampling (0 = omit)")
+	emergentGoal := fs.Bool("emergent-goal", false, "probe: give no goal; the agent must 'check the device' then commit (tests whether the diegetic loop fires)")
+	commitAs := fs.String("commit-as", "goal", "emergent-goal probe: frame the commit action as 'goal' (default), 'memory', or 'journal' — tests whether the label drives engagement")
 	if err := fs.Parse(argv); err != nil {
 		return err
 	}
@@ -217,7 +219,7 @@ func cmdRun(argv []string) error {
 		Seed: *seed, MaxTurns: *turns, Trials: *trials, ResetEvery: *reset, CognitiveCap: *cap_,
 		TurnDelay: *delay, Dir: *dir, WorldTmpl: tmpl, Quiet: *quiet,
 		KhipuOff: *khipuOff, AblateAtTrial: *ablateAt, AutoJournal: *autoJournal, KeepContext: *keepContext,
-		NoHeading: *noHeading, Hygiene: *hygiene, Temp: t,
+		NoHeading: *noHeading, Hygiene: *hygiene, Temp: t, EmergentGoal: *emergentGoal, CommitAs: *commitAs,
 	})
 	if err != nil {
 		return err
