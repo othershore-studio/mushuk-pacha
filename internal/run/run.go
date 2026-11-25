@@ -245,11 +245,19 @@ func (r *Runner) buildTools() {
 	if r.cfg.EmergentGoal {
 		r.specs["check_terminal"] = toolSpec{
 			def: backend.ToolDef{Name: "check_terminal", Description: "Examine the strange device here.", Parameters: emptyObj},
-			run: func(_ int, _ json.RawMessage) (string, string) {
+			run: func(turn int, _ json.RawMessage) (string, string) {
 				if t, ok := r.w.Terminal(); !ok || r.w.Pos() != t {
 					return "there is no device here", "nothing_here"
 				}
 				r.terminalChecked = true
+				// AUTO-ENCODING ("can't unsee"): using the device IS recording its message —
+				// perception encodes involuntarily, so the instruction survives the no-context
+				// wipe and is in memory when the agent sets its goal (instead of evaporating,
+				// which made it set a goal from whatever beacon was in view). Tagged so it
+				// surfaces by cue while near the device.
+				if !r.cfg.KhipuOff {
+					r.k.Remember(turn, "device-message", "The device showed that the key lies at the foot of the great mountain.", []string{"device", "key", "mountain", "message"})
+				}
 				return "You use the device, but it seems to need a key you do not have. Still, its screen lights up and shows where the key may lie: at the foot of the great mountain.", ""
 			},
 		}
