@@ -637,6 +637,12 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	} else {
 		v.Goal = r.w.GoalDesc()
 	}
+	// Phase transition: once the key is taken, surface a DURABLE objective cue every
+	// turn (the one-turn pickup message vanishes under no-context, so the agent kept
+	// pursuing the fetch and perseverated). This switches it to the return+unlock phase.
+	if r.cfg.EmergentGoal && r.w.IsQuest() && r.w.HasKey() && !r.unlocked {
+		v.State = append(v.State, "You have the key now. Your task is no longer to find it — return to the strange device where you began and unlock it with the PIN.")
+	}
 	// Engine error-monitoring: if it has been stuck trying the same move, say so.
 	if r.stuckStreak >= stuckNudgeAt {
 		v.State = append(v.State, "You have tried to move "+r.stuckDir+" several times and cannot — it is not working. Try a different way.")

@@ -227,6 +227,16 @@ const QuestIsland = `~~~~~~~~~~~~~~~
 // (start/terminal D (1,1), key/Spire A (13,7), mountain M (13,6), tree T (13,1),
 //  food (8,2)+(4,6), spider (9,6).)
 
+// SmallQuest is a short forced corridor for isolating the PHASE TRANSITION (fetch →
+// return+unlock) from navigation: device (D, start) at one end, key (A) at the other
+// at the foot of the mountain (M, impassable, below A). From the key the only move is
+// back toward home, so the test is purely: does the agent switch phase — head home and
+// unlock — once it has the key? (device (1,1), key (4,1), mountain (4,2).)
+const SmallQuest = `~~~~~~
+~D..A~
+~~~~M~
+~~~~~~`
+
 // TinyQuest isolates the MEMORY test from navigation: the device (D, start), the key
 // (A, at the foot of the mountain M), and home are all adjacent, so the whole loop is
 // one step out and one step back. Navigation can't fail — the only question is whether

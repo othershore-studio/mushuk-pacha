@@ -194,6 +194,8 @@ func cmdRun(argv []string) error {
 		tmpl = world.QuestIsland
 	case "tinyquest":
 		tmpl = world.TinyQuest
+	case "smallquest":
+		tmpl = world.SmallQuest
 	}
 
 	// Ctrl-C ends the run gracefully (snapshots the Khipu, writes the end event).
