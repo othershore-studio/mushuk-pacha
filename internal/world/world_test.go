@@ -266,29 +266,75 @@ func TestRestDiminishesAndRefreshes(t *testing.T) {
 	}
 }
 
-// A tall stone is glimpsed from a distance within range (a directional gradient),
-// but not from across the island.
-func TestDistantLandmark(t *testing.T) {
-	// start (1,1), spire (8,1): Chebyshev 7 > sightRange(6) → not visible at start.
+// A tall landmark is a beacon: visible map-wide, with a bearing, a rough distance,
+// and — across turns — whether the Wawa is gaining on it (the warmer/colder signal).
+func TestBeacon_BearingDistanceAndTrend(t *testing.T) {
+	// start (1,1), a tall stone at (8,1): Chebyshev 7 — far, but beacons are map-wide.
 	w, _ := world.Parse("~~~~~~~~~~\n~@......A~\n~~~~~~~~~~")
-	glimpse := func(v prompt.View) (bool, string) {
+	beacon := func(v prompt.View) (bool, string) {
 		for _, s := range v.State {
-			if strings.Contains(s, "glimpse a tall stone") {
+			if strings.Contains(s, "a tall stone") {
 				return true, s
 			}
 		}
 		return false, ""
 	}
-	if ok, _ := glimpse(w.View()); ok {
-		t.Error("the stone should NOT be visible from across the island (d=7 > range)")
-	}
-	w.Apply("move_east") // (2,1): d=6, now in range
-	ok, line := glimpse(w.View())
+	ok, line := beacon(w.View())
 	if !ok {
-		t.Fatal("the stone should be glimpsed once within range")
+		t.Fatal("a tall stone should be visible as a beacon from across the island (map-wide)")
 	}
 	if !strings.Contains(line, "east") {
-		t.Errorf("glimpse should give a direction (east), got %q", line)
+		t.Errorf("beacon line should give a bearing (east), got %q", line)
+	}
+	if strings.Contains(line, "before") {
+		t.Errorf("first-turn beacon should carry no trend yet, got %q", line)
+	}
+	w.Apply("move_east") // (2,1): closer
+	if _, line = beacon(w.View()); !strings.Contains(line, "closer than before") {
+		t.Errorf("after moving toward it, trend should be closer, got %q", line)
+	}
+	w.Apply("move_west") // back: farther
+	if _, line = beacon(w.View()); !strings.Contains(line, "farther than before") {
+		t.Errorf("after moving away, trend should be farther, got %q", line)
+	}
+}
+
+// The sun is always present as a global orientation anchor.
+func TestBeacon_SunAlwaysPresent(t *testing.T) {
+	var found bool
+	for _, s := range island(t).View().State {
+		if strings.Contains(s, "The sun hangs low in the east") {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("every View should carry the sun as a global orientation anchor")
+	}
+}
+
+// Tall landmarks are impassable (you cannot walk onto a mountain), and the refusal
+// names the obstacle rather than defaulting to "water".
+func TestBeacon_Impassable(t *testing.T) {
+	w, _ := world.Parse("~~~~\n~@M~\n~~~~") // a mountain directly east
+	o := w.Apply("move_east")
+	if o.OK || o.Flag != "blocked" {
+		t.Fatalf("moving into a mountain should be blocked: %+v", o)
+	}
+	if !strings.Contains(o.Desc, "mountain") {
+		t.Errorf("a blocked move into a mountain should say so, got %q", o.Desc)
+	}
+}
+
+// The warmer/colder trend restarts each trial — no carry-over of the previous
+// trial's distances.
+func TestBeacon_RespawnResetsTrend(t *testing.T) {
+	w, _ := world.Parse("~~~~~~~~~~\n~@......A~\n~~~~~~~~~~")
+	w.Apply("move_east") // establish a prior distance so a trend would show
+	w.Respawn()
+	for _, s := range w.View().State {
+		if strings.Contains(s, "a tall stone") && strings.Contains(s, "before") {
+			t.Errorf("after Respawn the first view should carry no trend, got %q", s)
+		}
 	}
 }
 

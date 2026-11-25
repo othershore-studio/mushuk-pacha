@@ -489,7 +489,7 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	r.lastMoveDir = ""
 	posBefore := r.w.Pos()
 	v := r.w.View()
-	v.Goal = r.w.TargetDesc()
+	v.Goal = r.w.GoalDesc()
 	// Engine error-monitoring: if it has been stuck trying the same move, say so.
 	if r.stuckStreak >= stuckNudgeAt {
 		v.State = append(v.State, "You have tried to move "+r.stuckDir+" several times and cannot — it is not working. Try a different way.")

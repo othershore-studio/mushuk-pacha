@@ -17,6 +17,7 @@ package world
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/othershore-studio/mushuk-pacha/internal/prompt"
@@ -34,10 +35,12 @@ const (
 	Food  // restores energy when eaten (consumed); worth remembering when you're full
 	Clue  // bears a message you can `read` — information, useful only if recorded (no-context = gone next turn)
 	Spider // a threat: entering it bites (energy) and sets the breadcrumb "escaping a spider"
+	Mountain // a tall landmark, impassable; a far-visible beacon for orientation
+	Tree     // a tall lone tree, impassable; a far-visible beacon for orientation
 )
 
 // fromChar maps authoring-template runes to tiles. '@' (start) is handled by Parse.
-var fromChar = map[rune]Tile{'~': Water, '.': Ground, '^': Hill, 'A': Spire, 'o': Stone, 'f': Food, 'c': Clue, 'S': Spider}
+var fromChar = map[rune]Tile{'~': Water, '.': Ground, '^': Hill, 'A': Spire, 'o': Stone, 'f': Food, 'c': Clue, 'S': Spider, 'M': Mountain, 'T': Tree}
 
 // Energy model (v1): moving costs energy; at zero, movement is blocked and only
 // rest/eat remain (which is how the Wawa discovers them). rest recovers
@@ -56,7 +59,7 @@ const (
 )
 
 // passable reports whether the Wawa can stand on this tile.
-func (t Tile) passable() bool { return t != Water }
+func (t Tile) passable() bool { return t != Water && t != Mountain && t != Tree }
 
 // neutralDesc is the AGENT-facing description: neutral English, low-association,
 // no culture/biome words (no "tower"/"temple"/"desert"). The identity-neutrality
@@ -79,13 +82,17 @@ func (t Tile) neutralDesc() string {
 		return "a stone with markings you could read"
 	case Spider:
 		return "a large spider"
+	case Mountain:
+		return "a great mountain"
+	case Tree:
+		return "a lone tall tree"
 	}
 	return "an indistinct place"
 }
 
 // glyph is the OBSERVER-facing display rune (single-width Unicode, aligns in a
 // monospace grid). Swap this table for ASCII or emoji without touching logic.
-var glyph = map[Tile]rune{Water: '~', Ground: '·', Hill: '^', Spire: '▲', Stone: '◦', Food: '*', Clue: '?', Spider: 'S'}
+var glyph = map[Tile]rune{Water: '~', Ground: '·', Hill: '^', Spire: '▲', Stone: '◦', Food: '*', Clue: '?', Spider: 'S', Mountain: 'M', Tree: 'T'}
 
 const (
 	glyphWawa    = '◉' // where the Wawa is now
@@ -95,6 +102,16 @@ const (
 
 // Point is a grid coordinate (x = column, y = row; y grows downward).
 type Point struct{ X, Y int }
+
+// Beacon is a tall, fixed landmark the Wawa sees from a distance: it yields a
+// bearing, a rough distance, and — across turns — whether the Wawa is gaining on
+// it. Beacons are the allocentric reference frame (and the "warmer/colder" signal)
+// the purely-egocentric View otherwise lacks. Registered from Spire/Mountain/Tree
+// tiles at Parse, in row-major order.
+type Beacon struct {
+	Name string // agent-facing neutral description ("a great mountain")
+	P    Point  // grid position
+}
 
 type dir struct {
 	name   string
@@ -136,6 +153,9 @@ type World struct {
 	readClues   map[Point]bool   // clues already read THIS trial (read-once → not a re-read sink)
 	cluePos     []Point          // clue cells in reading order (for SetClues)
 	recentEvent string           // the last salient event, shown ONCE in the next breadcrumb ("escaping a spider")
+	beacons        []Beacon // tall landmarks visible from afar (orientation / triangulation)
+	prevBeaconDist []int    // per-beacon Chebyshev distance snapshotted at the last turn's start (for the closer/farther trend); nil until the first Apply
+	sunDir         string   // the sun's compass direction — a global orientation anchor (fixed for now; day/night later)
 }
 
 // DefaultIsland is a small, hand-authored world: water border, a hill and a
@@ -151,16 +171,19 @@ const DefaultIsland = `~~~~~~~
 // Open interior (guaranteed connected) with a few water blobs for mild structure;
 // the Wawa (@) starts top-left, the tall stone (A, target) is the far corner.
 const BigIsland = `~~~~~~~~~~~~~~~
-~@...c........~
+~@...c.......T~
 ~.......f.....~
 ~....~~~......~
 ~....~~~~~....~
 ~.....~~......~
-~...f....S....~
+~...f....S...M~
 ~............A~
 ~~~~~~~~~~~~~~~`
-// (15 runes wide; interior 13×7; start (1,1), target (13,7), clue (5,1),
-//  food (8,2)+(4,6), spider (9,6))
+// (15 runes wide; interior 13×7; start (1,1), target/Spire (13,7), clue (5,1),
+//  food (8,2)+(4,6), spider (9,6), mountain M (13,6, beside the goal), lone tree
+//  T (13,1, far corner for angular spread). Beacons (Spire/Mountain/Tree) are
+//  visible map-wide — the allocentric map + warmer/colder signal the 0.3 sweep
+//  showed the position-blind agent was missing.)
 
 // BigIslandClues are assigned (reading order) to the clue cells of BigIsland.
 // A MIDDLE-GROUND hint (2026-11-24): the pure relation ("a corner with water on
@@ -168,7 +191,7 @@ const BigIsland = `~~~~~~~~~~~~~~~
 // couldn't operationalise even with the clue present 144/150 turns. This gives an
 // actionable STRATEGY — follow the water's edge to a far shore — without being a
 // compass heading. Operational, not a riddle, not a heading.
-var BigIslandClues = []string{"the tall stone stands at a far shore; follow the water's edge to reach it."}
+var BigIslandClues = []string{"the tall stone you seek rests at the foot of the great mountain; keep the mountain before you."}
 
 // Parse builds a World from a drawn template. Recognized runes: ~ water, . open
 // ground, ^ higher ground, A a tall stone (set as the target), o a loose stone,
@@ -212,6 +235,9 @@ func Parse(template string) (*World, error) {
 				p := Point{x, y}
 				wd.target = &p
 			}
+			if t == Spire || t == Mountain || t == Tree { // tall → a far-visible beacon
+				wd.beacons = append(wd.beacons, Beacon{Name: t.neutralDesc(), P: Point{x, y}})
+			}
 			if t == Clue {
 				wd.cluePos = append(wd.cluePos, Point{x, y})
 			}
@@ -235,6 +261,7 @@ func Parse(template string) (*World, error) {
 	wd.start = start
 	wd.visited[start] = true
 	wd.energy = MaxEnergy
+	wd.sunDir = "east" // a fixed global orientation anchor for now; arcs with time in a later phase
 	wd.initial = cloneTiles(wd.tiles) // snapshot so each trial starts from the same world
 	return wd, nil
 }
@@ -301,6 +328,7 @@ func (wd *World) Respawn() {
 	wd.energy = MaxEnergy
 	wd.restsSinceProgress = 0
 	wd.recentEvent = ""
+	wd.prevBeaconDist = nil // the warmer/colder trend restarts each trial (no carry-over)
 	wd.readClues = map[Point]bool{} // clues are re-readable once per trial
 	wd.tiles = cloneTiles(wd.initial) // consumed food etc. return — trials are comparable
 }
@@ -316,6 +344,37 @@ func (wd *World) TargetDesc() string {
 		return ""
 	}
 	return wd.tileAt(*wd.target).neutralDesc()
+}
+
+// GoalDesc is the goal text the Wawa is given: the target's neutral description,
+// framed relative to a landmark when one stands near it ("...at the foot of the
+// great mountain") so the beacon doubles as a homing reference from turn one.
+func (wd *World) GoalDesc() string {
+	base := wd.TargetDesc()
+	if base == "" {
+		return ""
+	}
+	for _, b := range wd.beacons {
+		if b.Name == Mountain.neutralDesc() {
+			return base + " at the foot of the great mountain"
+		}
+	}
+	return base
+}
+
+// snapshotBeacons records the Wawa's current Chebyshev distance to each beacon.
+// Called at the top of each Apply; the next View compares against it for the trend.
+func (wd *World) snapshotBeacons() {
+	if len(wd.beacons) == 0 {
+		wd.prevBeaconDist = nil
+		return
+	}
+	if len(wd.prevBeaconDist) != len(wd.beacons) {
+		wd.prevBeaconDist = make([]int, len(wd.beacons))
+	}
+	for i, b := range wd.beacons {
+		wd.prevBeaconDist[i] = manhattan(wd.pos, b.P)
+	}
 }
 
 func (wd *World) inBounds(x, y int) bool { return x >= 0 && x < wd.w && y >= 0 && y < wd.h }
@@ -375,19 +434,64 @@ func (wd *World) View() prompt.View {
 	// Rest is always available (how the Wawa recovers — effect discovered, not told).
 	v.Actions = append(v.Actions, prompt.Action{ID: "rest", Label: "rest"})
 
-	// Distant landmark: a tall stone is visible from afar within a limited range —
-	// a directional gradient once you have a line on it, but not from across the
-	// whole island (far/early → explore + lean on the clue/memory). Adjacent (d==1)
-	// is already an ordinary Sight.
-	if wd.target != nil {
-		if d := cheb(wd.pos, *wd.target); d >= 2 && d <= sightRange {
-			v.State = append(v.State, "In the distance to the "+compassTo(wd.pos, *wd.target)+", you glimpse a tall stone.")
+	// The sun: a constant global orientation anchor (fixed for now; it will arc with
+	// a day/night cycle in a later phase, at which point night removes it and the
+	// beacons, making the Khipu the only guide).
+	if wd.sunDir != "" {
+		v.State = append(v.State, "The sun hangs low in the "+wd.sunDir+".")
+	}
+	// Tall landmarks, visible map-wide: bearing + a rough (fuzzy) distance + whether
+	// the Wawa is gaining on them since last turn. This is the allocentric frame and
+	// the warmer/colder signal a purely-egocentric agent lacks — the fix for the
+	// position-blindness the 0.3 sweep exposed. Adjacent (d<=1) is already a Sight.
+	for i, b := range wd.beacons {
+		d := manhattan(wd.pos, b.P)
+		if d < 2 {
+			continue
 		}
+		line := "To the " + compassTo(wd.pos, b.P) + " you see " + b.Name + ", " + beaconBand(d) +
+			" (about " + strconv.Itoa(coarseDist(d)) + " away)"
+		if i < len(wd.prevBeaconDist) {
+			if tr := beaconTrend(d, wd.prevBeaconDist[i]); tr != "" {
+				line += ", " + tr
+			}
+		}
+		v.State = append(v.State, line+".")
 	}
 	return v
 }
 
-const sightRange = 6
+// beaconBand is the coarse apparent-distance word for a beacon (people judge "far",
+// not exact cells).
+func beaconBand(d int) string { // Manhattan steps; map interior tops out near 18
+	switch {
+	case d <= 4:
+		return "near"
+	case d <= 9:
+		return "some way off"
+	case d <= 15:
+		return "far off"
+	default:
+		return "on the far horizon"
+	}
+}
+
+// coarseDist is a deliberately fuzzy "about N away" — rounded so it is a reference,
+// never an exact coordinate (the agent must still judge, not compute).
+func coarseDist(d int) int { return ((d + 1) / 2) * 2 }
+
+// beaconTrend reports whether the Wawa gained on a beacon since the previous turn —
+// the warmer/colder signal. "" when there is no prior (first turn of a trial).
+func beaconTrend(cur, prev int) string {
+	switch {
+	case cur < prev:
+		return "closer than before"
+	case cur > prev:
+		return "farther than before"
+	default:
+		return "no nearer than before"
+	}
+}
 
 func abs(n int) int {
 	if n < 0 {
@@ -396,13 +500,11 @@ func abs(n int) int {
 	return n
 }
 
-func cheb(a, b Point) int {
-	if dx, dy := abs(a.X-b.X), abs(a.Y-b.Y); dx > dy {
-		return dx
-	} else {
-		return dy
-	}
-}
+// manhattan is the 4-connected grid distance — the Wawa moves N/E/S/W, so this (not
+// Chebyshev) is the honest "steps away", and every productive step reduces it by one,
+// giving a dense warmer/colder gradient rather than one that only moves on the
+// dominant axis.
+func manhattan(a, b Point) int { return abs(a.X-b.X) + abs(a.Y-b.Y) }
 
 // compassTo is the rough direction from → to ("south-east", "north", …).
 func compassTo(from, to Point) string {
@@ -441,6 +543,11 @@ type Outcome struct {
 // Apply adjudicates an action id ("move_<dir>"). An impossible or hallucinated
 // action is rejected coherently and tagged — never silently accepted.
 func (wd *World) Apply(actionID string) Outcome {
+	// Snapshot current beacon distances BEFORE acting, so next turn's View can report
+	// whether this action brought the Wawa closer. Apply is called exactly once per
+	// turn (the one chosen world-action), so this is a clean per-turn tick — View
+	// stays pure (it is also called by the optional auto-journal).
+	wd.snapshotBeacons()
 	switch actionID {
 	case "rest":
 		gain := restGain - wd.restsSinceProgress*restDecay
@@ -496,7 +603,11 @@ func (wd *World) Apply(actionID string) Outcome {
 	}
 	nx, ny := wd.pos.X+dd.dx, wd.pos.Y+dd.dy
 	if !wd.inBounds(nx, ny) || !wd.tiles[ny][nx].passable() {
-		return Outcome{Desc: "there is water that way; you cannot go", Flag: "blocked"}
+		what := "water" // the edge is water, too
+		if wd.inBounds(nx, ny) {
+			what = wd.tiles[ny][nx].neutralDesc() // "a great mountain", "a lone tall tree", or water
+		}
+		return Outcome{Desc: "there is " + what + " that way; you cannot go", Flag: "blocked"}
 	}
 	wd.recentEvent = "" // a move clears last turn's breadcrumb event (1-turn echo)...
 	dest := Point{nx, ny}
@@ -544,7 +655,7 @@ func (wd *World) Render() string {
 		}
 		b.WriteByte('\n')
 	}
-	fmt.Fprintf(&b, "%c you  %c goal  %c tall stone  %c food  %c clue  %c spider  %c ground  %c water  %c trail  (energy %d/%d)",
-		glyphWawa, glyphTarget, glyph[Spire], glyph[Food], glyph[Clue], glyph[Spider], glyph[Ground], glyph[Water], glyphVisited, wd.energy, MaxEnergy)
+	fmt.Fprintf(&b, "%c you  %c goal  %c tall stone  %c mountain  %c tree  %c food  %c clue  %c spider  %c ground  %c water  %c trail  (energy %d/%d)",
+		glyphWawa, glyphTarget, glyph[Spire], glyph[Mountain], glyph[Tree], glyph[Food], glyph[Clue], glyph[Spider], glyph[Ground], glyph[Water], glyphVisited, wd.energy, MaxEnergy)
 	return b.String()
 }
