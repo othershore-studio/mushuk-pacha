@@ -165,6 +165,11 @@ type World struct {
 	hasKey       bool  // the Wawa has taken the key (reached the Spire) and must now return to the terminal
 	prevTermDist int   // Manhattan distance to the terminal at the last turn's start (for the memory-beacon trend)
 	haveTermPrev bool  // whether prevTermDist is set yet (false on the first turn of a trial)
+	// Path integration (the "ant home-vector") — a felt sense of displacement from the
+	// start, updated as the Wawa moves. A body-sense (proprioception), NOT a memory and
+	// NOT vision: always present, works in the dark. The entorhinal self-location layer.
+	prevStartDist int
+	haveStartPrev bool
 }
 
 // DefaultIsland is a small, hand-authored world: water border, a hill and a
@@ -221,6 +226,15 @@ const QuestIsland = `~~~~~~~~~~~~~~~
 ~~~~~~~~~~~~~~~`
 // (start/terminal D (1,1), key/Spire A (13,7), mountain M (13,6), tree T (13,1),
 //  food (8,2)+(4,6), spider (9,6).)
+
+// TinyQuest isolates the MEMORY test from navigation: the device (D, start), the key
+// (A, at the foot of the mountain M), and home are all adjacent, so the whole loop is
+// one step out and one step back. Navigation can't fail — the only question is whether
+// the Wawa recalls the PIN and enters it to unlock. (start/device (1,1), key (2,1),
+// mountain (3,1).)
+const TinyQuest = `~~~~~
+~DAM~
+~~~~~`
 
 // Parse builds a World from a drawn template. Recognized runes: ~ water, . open
 // ground, ^ higher ground, A a tall stone (set as the target), o a loose stone,
@@ -367,6 +381,7 @@ func (wd *World) Respawn() {
 	wd.dayTurn = 0          // a fresh day each trial
 	wd.hasKey = false       // each trial is a fresh round trip
 	wd.haveTermPrev = false
+	wd.haveStartPrev = false // path-integration trend restarts each trial
 	wd.readClues = map[Point]bool{} // clues are re-readable once per trial
 	wd.tiles = cloneTiles(wd.initial) // consumed food etc. return — trials are comparable
 }
@@ -466,6 +481,8 @@ func (wd *World) snapshotBeacons() {
 		wd.prevTermDist = manhattan(wd.pos, wd.terminal)
 		wd.haveTermPrev = true
 	}
+	wd.prevStartDist = manhattan(wd.pos, wd.start) // path-integration trend (home-vector)
+	wd.haveStartPrev = true
 }
 
 func (wd *World) inBounds(x, y int) bool { return x >= 0 && x < wd.w && y >= 0 && y < wd.h }
@@ -530,11 +547,17 @@ func (wd *World) View() prompt.View {
 	// register as time spent. (Night does not yet hide the beacons — that is a later,
 	// separately-tested increment.)
 	v.State = append(v.State, sunLine(wd.dayTurn))
+	if hv := wd.homeVectorLine(); hv != "" { // path-integration self-location — always on, even at night
+		v.State = append(v.State, hv)
+	}
 	// Tall landmarks, visible map-wide: bearing + a rough (fuzzy) distance + whether
 	// the Wawa is gaining on them since last turn. This is the allocentric frame and
 	// the warmer/colder signal a purely-egocentric agent lacks — the fix for the
 	// position-blindness the 0.3 sweep exposed. Adjacent (d<=1) is already a Sight.
 	for i, b := range wd.beacons {
+		if isNight(wd.dayTurn) { // darkness hides the far landmarks — at night only memory guides
+			break
+		}
 		d := manhattan(wd.pos, b.P)
 		if d < 2 {
 			continue
@@ -560,17 +583,48 @@ var sunPhases = []string{
 	"The sun stands high overhead; the day is half gone.",
 	"The sun has slipped past its height, toward the west.",
 	"The sun hangs low in the west; the day grows late.",
-	"The sun is all but gone; the day is nearly spent.",
+	"Night has fallen; the far landmarks are lost in the dark.",
 }
 
-const sunPhaseLen = 6 // turns per phase
+const sunPhaseLen = 14 // turns per phase: a long day (phases 0-4 ≈ turns 0-69), then night
 
-func sunLine(dayTurn int) string { return sunPhases[(dayTurn/sunPhaseLen)%len(sunPhases)] }
+// sunLine advances through the phases and then STAYS at night (no wrap within a trial):
+// one long day, then darkness for the rest of the journey. Reset each trial (Respawn).
+func sunLine(dayTurn int) string {
+	i := dayTurn / sunPhaseLen
+	if i >= len(sunPhases) {
+		i = len(sunPhases) - 1
+	}
+	return sunPhases[i]
+}
+
+// isNight reports whether darkness hides the far landmarks (the world beacons). The
+// home memory-beacon is NOT a world beacon and still surfaces — night is when memory
+// is the only guide.
+func isNight(dayTurn int) bool { return dayTurn/sunPhaseLen >= len(sunPhases)-1 }
 
 // AdvanceTime moves the clock one turn (the sun's arc). The run loop calls it once per
 // turn — EVERY turn, whether or not a world-action committed — so time passes even
 // while the Wawa dithers (which is what a sense of time is for).
 func (wd *World) AdvanceTime() { wd.dayTurn++ }
+
+// homeVectorLine is the path-integration body-sense: a felt bearing + rough distance
+// (+ warmer/colder) to where the journey began. Proprioception, not memory or vision —
+// always present, works in the dark. "" when standing at the start.
+func (wd *World) homeVectorLine() string {
+	d := manhattan(wd.pos, wd.start)
+	if d == 0 {
+		return ""
+	}
+	line := "You sense that where you began lies to the " + compassTo(wd.pos, wd.start) + ", " + beaconBand(d) +
+		" (about " + strconv.Itoa(coarseDist(d)) + " away)"
+	if wd.haveStartPrev {
+		if tr := beaconTrend(d, wd.prevStartDist); tr != "" {
+			line += ", " + tr
+		}
+	}
+	return line + "."
+}
 
 // beaconBand is the coarse apparent-distance word for a beacon (people judge "far",
 // not exact cells).
