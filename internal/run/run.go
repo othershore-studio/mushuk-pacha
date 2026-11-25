@@ -266,7 +266,7 @@ func (r *Runner) buildTools() {
 						"The device: the key lies at the foot of the great mountain; to unlock, enter PIN "+r.pin+" when you return with the key.",
 						[]string{"device", "key", "mountain", "pin", "unlock", "message"})
 				}
-				return "You use the device. It is locked and needs a key you do not have. Its screen shows: the key lies at the foot of the great mountain — and when you return here with it, enter PIN " + r.pin + " to unlock.", ""
+				return "You use the device. It is locked and needs a key you do not have. Its screen shows: the key lies at the foot of the great mountain — and when you return here with it, enter PIN " + r.pin + " to unlock. This PIN will not be shown again; take appropriate measures.", ""
 			},
 		}
 		// The commit action, framed per CommitAs — the variable under test. Mechanic is
