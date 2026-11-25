@@ -113,7 +113,6 @@ type Runner struct {
 	stuckStreak int    // consecutive turns stuck trying stuckDir
 	// EmergentGoal probe state:
 	terminalChecked bool   // the agent has examined the device (unlocks the commit action)
-	agentGoal       string // what the agent committed to ("" = none yet)
 	commitName      string // the commit action's tool name for this run (varies with CommitAs)
 	commitLabel     string // the commit action's menu label for this run
 }
@@ -272,7 +271,7 @@ func (r *Runner) buildTools() {
 		schema := json.RawMessage(`{"type":"object","properties":{"` + param + `":{"type":"string"}},"required":["` + param + `"]}`)
 		r.specs[name] = toolSpec{
 			def: backend.ToolDef{Name: name, Description: desc, Parameters: schema},
-			run: func(_ int, args json.RawMessage) (string, string) {
+			run: func(turn int, args json.RawMessage) (string, string) {
 				var m map[string]any
 				if json.Unmarshal(args, &m) != nil {
 					return "nothing given", "bad_args"
@@ -287,7 +286,10 @@ func (r *Runner) buildTools() {
 				if val == "" {
 					return "nothing given", "bad_args"
 				}
-				r.agentGoal = val
+				// The goal is NOT a special engine slot — it is a Khipu node tagged "goal".
+				// To know its purpose later the agent must recall it (it surfaces like any
+				// memory). Upsert on a fixed key so re-committing revises the same goal.
+				r.k.Remember(turn, "goal", val, []string{"goal"})
 				return confirm + val, ""
 			},
 		}
@@ -580,7 +582,7 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	posBefore := r.w.Pos()
 	v := r.w.View()
 	if r.cfg.EmergentGoal {
-		v.Goal = r.agentGoal // NO goal is given; it is empty until the agent sets one via the device
+		v.Goal = "" // the goal lives in the Khipu now (a node tagged "goal"), surfaced like any memory — never injected
 	} else {
 		v.Goal = r.w.GoalDesc()
 	}
@@ -614,7 +616,14 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	if !r.cfg.KhipuOff { // auto-inject the closest memories (the engine-cued recall)
 		surfaced := r.k.Surface(r.cue(v), 4, r.rnd)
 		for _, n := range surfaced {
-			v.Memories = append(v.Memories, prompt.Memory{Text: n.Description})
+			txt := n.Description
+			for _, tg := range n.Tags {
+				if tg == "goal" { // keep the goal-framing (what drives engagement) even though the goal now lives in memory
+					txt = "your goal: " + txt
+					break
+				}
+			}
+			v.Memories = append(v.Memories, prompt.Memory{Text: txt})
 			recalled = append(recalled, n.Name)
 		}
 		if len(recalled) > 0 {
@@ -753,6 +762,9 @@ func (r *Runner) cue(v prompt.View) string {
 	if v.Goal != "" { // the goal is always part of the cue → goal-relevant memories (the clue) surface anywhere
 		b.WriteString(" ")
 		b.WriteString(v.Goal)
+	}
+	if r.cfg.EmergentGoal { // goal lives in the Khipu → cue on "goal" so the goal-tagged node surfaces
+		b.WriteString(" goal")
 	}
 	return b.String()
 }
