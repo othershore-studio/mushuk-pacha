@@ -368,7 +368,7 @@ func (r *Runner) buildTools() {
 	if r.cfg.Backpack {
 		r.specs["pick_up"] = toolSpec{
 			def: backend.ToolDef{Name: "pick_up", Description: "Pick up the item lying here and put it in your backpack.", Parameters: emptyObj},
-			run: func(_ int, _ json.RawMessage) (string, string) {
+			run: func(turn int, _ json.RawMessage) (string, string) {
 				it, ok := r.w.ItemAt(r.w.Pos())
 				if !ok {
 					return "there is nothing here to pick up", "nothing_here"
@@ -381,6 +381,18 @@ func (r *Runner) buildTools() {
 				r.lastItemName, r.lastItemDesc = it.Name, it.Desc
 				if it.Name == world.KeyItem.Name { // the key in the pack = the return leg (hasKey)
 					r.w.TakeKey()
+					// Auto-encode the phase flip ("can't unsee"): taking the key is an
+					// experience that involuntarily rewrites what the Wawa is doing — the
+					// fetch goal becomes the return goal, upserted on the same "goal" key.
+					// This is NOT a per-turn system imperative (that cue is gone); it is a
+					// one-time memory update at the moment of acquisition, exactly as
+					// check_terminal auto-encodes the device message. The measured failure
+					// mode was the agent re-reading a stale "find the key" goal while holding
+					// the key; flipping the node at pickup removes that trap. The agent may
+					// still revise it further with the commit action.
+					if r.cfg.EmergentGoal && !r.cfg.KhipuOff {
+						r.k.Remember(turn, "goal", "Have the key — return to the device and unlock with the PIN.", []string{"goal"})
+					}
 				}
 				return "You pick up " + it.Name + " and put it in your backpack. Looking closely: " + it.Desc, ""
 			},
