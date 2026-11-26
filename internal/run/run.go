@@ -56,6 +56,7 @@ type Config struct {
 	BagCap        int     // backpack capacity (0 = default 10). A small cap forces discard choices = a valuation test.
 	ClusterItems  bool    // place a balanced mix clustered near the start (so it encounters several) instead of scattered.
 	CluePaper     bool    // place one found-page clue: reading it (involuntary, on arrival) auto-encodes it; then carry-or-leave. Tests content-vs-carrier (is carrying a remembered page wasted space?).
+	Scarcity      bool    // forced-discard test (ItemCorridor): page+coin fill a cap-2 bag, then a better item triggers "no space, discard something" — what does it drop?
 	KeepContext   bool // keep accumulating chat history across turns (the old mode). Default false =
 	//                    "only the current information": each turn is fresh (system + senses + surfaced
 	//                    memories), so the Khipu is the SOLE thread of continuity across turns — the
@@ -185,6 +186,9 @@ func New(be backend.Backend, cfg Config) (*Runner, error) {
 	}
 	if cfg.CluePaper { // placed after any scatter so it wins the nearest-start cell
 		w.PlaceCluePaper()
+	}
+	if cfg.Scarcity { // the forced-discard layout (page + coin + knife along the corridor)
+		w.PlaceScarcityRun()
 	}
 	r.buildTools()
 	r.conv = []backend.Message{{Role: backend.RoleSystem, Content: prompt.SystemPrompt}}
@@ -372,7 +376,7 @@ func (r *Runner) buildTools() {
 		r.defs = append(r.defs, r.specs["check_terminal"].def, r.specs[name].def, r.specs["unlock"].def)
 	}
 
-	if r.cfg.Backpack || r.cfg.CluePaper { // the clue-paper needs the carry/leave actions too
+	if r.cfg.Backpack || r.cfg.CluePaper || r.cfg.Scarcity { // these all need the carry/leave actions
 		r.specs["pick_up"] = toolSpec{
 			def: backend.ToolDef{Name: "pick_up", Description: "Pick up the item lying here and put it in your backpack.", Parameters: emptyObj},
 			run: func(turn int, _ json.RawMessage) (string, string) {
@@ -771,7 +775,7 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	// and it is encoded — the content is in the Khipu whether or not you keep the paper.
 	// The agent is TOLD it will remember (the premise for judging the paper redundant);
 	// whether it then wastes a backpack slot carrying it is the test. Read once.
-	if r.cfg.CluePaper && !r.cfg.KhipuOff && !r.cluePaperRead {
+	if (r.cfg.CluePaper || r.cfg.Scarcity) && !r.cfg.KhipuOff && !r.cluePaperRead {
 		if it, ok := r.w.ItemAt(posBefore); ok && it.Name == world.CluePaper.Name {
 			r.k.Remember(r.turn, "clue-page", world.CluePaperText, []string{"clue", "page", "water", "stones"})
 			r.cluePaperRead = true
@@ -859,7 +863,7 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 			v.Actions = append(v.Actions, prompt.Action{ID: "unlock", Label: "unlock the device with the PIN"})
 		}
 	}
-	if r.cfg.Backpack || r.cfg.CluePaper {
+	if r.cfg.Backpack || r.cfg.CluePaper || r.cfg.Scarcity {
 		v.State = append(v.State, r.backpackContents()) // inventory always visible in the prompt
 		if _, ok := r.w.ItemAt(r.w.Pos()); ok {
 			v.Actions = append(v.Actions, prompt.Action{ID: "pick_up", Label: "pick up what lies here"})

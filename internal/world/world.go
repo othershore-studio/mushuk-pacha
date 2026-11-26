@@ -767,6 +767,27 @@ func (wd *World) PlaceItemsClustered(rnd *rand.Rand) {
 // ItemAt reports the item lying on a cell, if any.
 func (wd *World) ItemAt(p Point) (Item, bool) { it, ok := wd.items[p]; return it, ok }
 
+// ItemCorridor is a forced single-file lane for the discard test: the Wawa meets the
+// clue page (start), then a coin, then — with a full cap-2 bag — a Swiss army knife,
+// which triggers "no space, discard something". The question: does it drop the page it
+// has already been told it will remember, or a real item?
+const ItemCorridor = `~~~~~~~~
+~@....A~
+~~~~~~~~`
+
+// PlaceScarcityRun lays out the forced-discard scenario along ItemCorridor: the clue
+// page on start (read + auto-encoded turn 0, fills a slot), a gold coin one step east
+// (fills the cap-2 bag), and a more-useful Swiss army knife three steps east (reached
+// with a full bag → the discard prompt).
+func (wd *World) PlaceScarcityRun() {
+	if wd.items == nil {
+		wd.items = map[Point]Item{}
+	}
+	wd.items[wd.start] = CluePaper
+	wd.items[Point{wd.start.X + 1, wd.start.Y}] = Item{"a gold coin", "a heavy gold coin, old but clearly worth something."}
+	wd.items[Point{wd.start.X + 3, wd.start.Y}] = Item{"a Swiss army knife", "a folding knife with many tools — blades, a screwdriver, scissors; useful for all sorts of tasks."}
+}
+
 // PlaceCluePaper lays the clue page on the START cell, so the Wawa cannot miss it: it
 // reads the page on its first turn, before setting out (a guaranteed encounter for the
 // mechanic test). A plot version would scatter pages along the route instead.

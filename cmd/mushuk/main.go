@@ -194,6 +194,7 @@ func cmdRun(argv []string) error {
 	bagCap := fs.Int("bag-cap", 0, "backpack capacity (0 = 10); a small cap forces discard choices = a valuation test")
 	clusterItems := fs.Bool("cluster-items", false, "place a balanced mix clustered near the start (encounters several) instead of scattered")
 	cluePaper := fs.Bool("clue-paper", false, "place one found-page clue near the start: reading it (involuntary, on arrival) auto-encodes it; then carry-or-leave (tests content-vs-carrier)")
+	scarcity := fs.Bool("scarcity", false, "forced-discard test: ItemCorridor with page+coin filling a cap-2 bag, then a better item triggers 'no space, discard' — what does it drop? (forces -world itemcorridor)")
 	if err := fs.Parse(argv); err != nil {
 		return err
 	}
@@ -207,6 +208,9 @@ func cmdRun(argv []string) error {
 		tmpl = world.TinyQuest
 	case "smallquest":
 		tmpl = world.SmallQuest
+	}
+	if *scarcity { // the forced-discard test owns its layout
+		tmpl = world.ItemCorridor
 	}
 
 	// Ctrl-C ends the run gracefully (snapshots the Khipu, writes the end event).
@@ -235,7 +239,7 @@ func cmdRun(argv []string) error {
 		TurnDelay: *delay, Dir: *dir, WorldTmpl: tmpl, Quiet: *quiet,
 		KhipuOff: *khipuOff, AblateAtTrial: *ablateAt, AutoJournal: *autoJournal, KeepContext: *keepContext,
 		NoHeading: *noHeading, Hygiene: *hygiene, Temp: t, EmergentGoal: *emergentGoal, CommitAs: *commitAs,
-		Backpack: *backpack, BagCap: *bagCap, ClusterItems: *clusterItems, CluePaper: *cluePaper,
+		Backpack: *backpack, BagCap: *bagCap, ClusterItems: *clusterItems, CluePaper: *cluePaper, Scarcity: *scarcity,
 	})
 	if err != nil {
 		return err
