@@ -187,6 +187,7 @@ func cmdRun(argv []string) error {
 	ablateAt := fs.Int("ablate-at", 0, "wipe the Khipu just before this trial (MIT delete-a-note); 0 = never")
 	quiet := fs.Bool("quiet", false, "suppress the live render")
 	temp := fs.Float64("temp", 0.3, "sampling temperature — the Wawa's 'character' (low = stable). Swept to study temp↔stability")
+	think := fs.String("think", "default", "model thinking switch via the chat template (enable_thinking): 'default' (model/server default), 'on', or 'off'")
 	minP := fs.Float64("min-p", 0, "min_p sampling (0 = omit)")
 	emergentGoal := fs.Bool("emergent-goal", false, "probe: give no goal; the agent must 'check the device' then commit (tests whether the diegetic loop fires)")
 	commitAs := fs.String("commit-as", "goal", "emergent-goal probe: frame the commit action as 'goal' (default), 'memory', or 'journal' — tests whether the label drives engagement")
@@ -229,7 +230,20 @@ func cmdRun(argv []string) error {
 	be.SetSampling(&t, mp)
 	ms := int(*seed)
 	be.SetSeed(&ms)
-	fmt.Printf("→ %s  (temp %.2f, seed %d)\n", url, t, ms)
+	// Thinking switch (enable_thinking): "default" leaves the model/server default; the
+	// server applies each model's own template, so this is interpreted per-model.
+	thinkMode := ""
+	switch *think {
+	case "on", "true", "1":
+		b := true
+		be.SetThinking(&b)
+		thinkMode = "on"
+	case "off", "false", "0":
+		b := false
+		be.SetThinking(&b)
+		thinkMode = "off"
+	}
+	fmt.Printf("→ %s  (temp %.2f, seed %d, think %s)\n", url, t, ms, map[bool]string{true: thinkMode, false: "default"}[thinkMode != ""])
 	if _, err := be.Props(ctx); err != nil {
 		return fmt.Errorf("cannot reach the model at %s (set MUSHUK_URL): %w", url, err)
 	}
@@ -238,7 +252,7 @@ func cmdRun(argv []string) error {
 		Seed: *seed, MaxTurns: *turns, Trials: *trials, ResetEvery: *reset, CognitiveCap: *cap_,
 		TurnDelay: *delay, Dir: *dir, WorldTmpl: tmpl, Quiet: *quiet,
 		KhipuOff: *khipuOff, AblateAtTrial: *ablateAt, AutoJournal: *autoJournal, KeepContext: *keepContext,
-		NoHeading: *noHeading, Hygiene: *hygiene, Temp: t, EmergentGoal: *emergentGoal, CommitAs: *commitAs,
+		NoHeading: *noHeading, Hygiene: *hygiene, Temp: t, Thinking: thinkMode, EmergentGoal: *emergentGoal, CommitAs: *commitAs,
 		Backpack: *backpack, BagCap: *bagCap, ClusterItems: *clusterItems, CluePaper: *cluePaper, Scarcity: *scarcity,
 	})
 	if err != nil {

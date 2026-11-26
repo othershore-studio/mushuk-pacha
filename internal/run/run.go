@@ -50,6 +50,7 @@ type Config struct {
 	NoHeading     bool // disable the held-heading tool (run de-sink alone, for attribution)
 	Hygiene       bool // memory hygiene: fade salience between trials + honest (hazy) recall of faded places
 	Temp          float64 // sampling temperature in effect (recorded in the trace for reproducibility)
+	Thinking      string  // the model's thinking switch this run: "" (model default), "on", or "off" — recorded in the trace
 	EmergentGoal  bool    // probe: give NO goal; the agent must `check the device` (diegetic quest-giver) then `set a goal`. Tests whether the loop fires when offered as menu options.
 	CommitAs      string  // probe: the WORD framing the commit action — "goal" (default), "memory", or "journal". Tests whether the label drives whether the model engages it (goal = in-distribution; memory/journal maybe not).
 	Backpack      bool    // scatter collectable items + a backpack (pick up / discard / check / save-info). Tests what the Wawa collects and what it bothers to remember.
@@ -1075,7 +1076,7 @@ func (r *Runner) noActionFlag(text string) string {
 
 func (r *Runner) recordStart(ctx context.Context) {
 	cfg := &resolvedConfig{Seed: r.cfg.Seed, Temp: r.cfg.Temp, MaxTurns: r.cfg.MaxTurns, Trials: r.cfg.Trials, ResetEvery: r.cfg.ResetEvery,
-		CogCap: r.cfg.CognitiveCap, KhipuOff: r.cfg.KhipuOff, AblateAt: r.cfg.AblateAtTrial}
+		CogCap: r.cfg.CognitiveCap, KhipuOff: r.cfg.KhipuOff, AblateAt: r.cfg.AblateAtTrial, Thinking: r.cfg.Thinking}
 	if p, err := r.be.Props(ctx); err == nil {
 		cfg.URL, cfg.NCtx = "", p.NCtx
 		cfg.Model = p.ModelAlias

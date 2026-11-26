@@ -125,6 +125,7 @@ type resolvedConfig struct {
 	CogCap     int    `json:"cognitive_cap"`
 	KhipuOff   bool   `json:"khipu_off"`
 	AblateAt   int    `json:"ablate_at_trial,omitempty"`
+	Thinking   string `json:"thinking,omitempty"` // "", "on", or "off" — the model's thinking switch for this run
 }
 
 // --- raw.jsonl: the model's ACTUAL output, one record per model exchange ---

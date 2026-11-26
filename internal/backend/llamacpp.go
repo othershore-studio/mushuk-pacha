@@ -28,7 +28,8 @@ type LlamaCppNative struct {
 	token                string
 	temperature          *float64
 	minP                 *float64
-	seed                 *int // fixed sampling seed → reproducible generations at a given temperature
+	seed                 *int  // fixed sampling seed → reproducible generations at a given temperature
+	thinking             *bool // enable_thinking template kwarg: nil = server/model default, else forced on/off
 	http                 *http.Client
 	idleTimeout          time.Duration
 	lostInThoughtTimeout time.Duration
@@ -145,6 +146,16 @@ func (l *LlamaCppNative) SetSeed(seed *int) {
 	l.mu.Unlock()
 }
 
+// SetThinking forces the model's thinking on or off via the chat template's
+// `enable_thinking` kwarg (nil = leave the model/server default). llama-server applies
+// each model's own template, so this is interpreted per-model (ignored by models with
+// no thinking block). Safe for concurrent use.
+func (l *LlamaCppNative) SetThinking(enable *bool) {
+	l.mu.Lock()
+	l.thinking = enable
+	l.mu.Unlock()
+}
+
 // BaseURL returns the backend's current base URL.
 func (l *LlamaCppNative) BaseURL() string {
 	l.mu.RLock()
@@ -215,13 +226,21 @@ func (l *LlamaCppNative) ChatStream(ctx context.Context, req ChatRequest, fn fun
 	if len(req.Tools) > 0 {
 		body["tools"] = toolsWire(req.Tools)
 	}
-	if len(req.TemplateKwargs) > 0 {
-		body["chat_template_kwargs"] = req.TemplateKwargs
-	}
-	// The active connection's sampling (nil = leave it to the server/model default).
+	// The active connection's sampling + thinking (nil = leave it to the server/model default).
 	l.mu.RLock()
-	temp, minP, seed := l.temperature, l.minP, l.seed
+	temp, minP, seed, thinking := l.temperature, l.minP, l.seed, l.thinking
 	l.mu.RUnlock()
+	// Merge per-request template kwargs with the connection's thinking switch.
+	kwargs := map[string]any{}
+	for k, v := range req.TemplateKwargs {
+		kwargs[k] = v
+	}
+	if thinking != nil {
+		kwargs["enable_thinking"] = *thinking
+	}
+	if len(kwargs) > 0 {
+		body["chat_template_kwargs"] = kwargs
+	}
 	if temp != nil {
 		body["temperature"] = *temp
 	}
