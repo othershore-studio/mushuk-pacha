@@ -395,6 +395,10 @@ func (r *Runner) buildTools() {
 					if r.cfg.EmergentGoal && !r.cfg.KhipuOff {
 						r.k.Remember(turn, "goal", "Have the key — return to the device and unlock with the PIN.", []string{"goal"})
 					}
+					// NOTE: the held-heading flip is NOT done here — the agent often calls
+					// set_heading in this same pickup turn (after pick_up), which would clobber
+					// it before it is ever surfaced. It is applied once at end-of-turn, where the
+					// loop detects the key was taken (see Run), so it becomes the next turn's plan.
 				}
 				return "You pick up " + it.Name + " and put it in your backpack. Looking closely: " + it.Desc, ""
 			},
@@ -614,6 +618,12 @@ func (r *Runner) Run(ctx context.Context) error {
 		if !hadKey && r.w.HasKey() { // quest: mark when the key was taken (splits forward/return legs)
 			hadKey, keyTurn = true, r.turn-trialStart
 			r.printf("\n🔑 key taken at turn %d — now return to the device\n", keyTurn)
+			// Flip the held heading to the return plan — AT END OF TURN, so a set_heading
+			// the agent made this same pickup turn can't clobber it; it becomes the plan
+			// surfaced next turn. Mirrors the goal auto-flip; the agent may revise it after.
+			if !r.cfg.NoHeading {
+				r.heading = "Return to the device and unlock it with the PIN."
+			}
 		}
 
 		done := r.w.Succeeded()
