@@ -174,6 +174,12 @@ func New(be backend.Backend, cfg Config) (*Runner, error) {
 		} else {
 			w.PlaceItems(itemRand, 6)
 		}
+		if w.IsQuest() {
+			// The key becomes a backpack item: picking it up IS taking it, a full pack
+			// forces a discard, and the key in the inventory is the agent's own phase
+			// signal (no system cue). Armed after scatter so it owns the Spire cell.
+			w.SetKeyAsItem()
+		}
 	}
 	r.buildTools()
 	r.conv = []backend.Message{{Role: backend.RoleSystem, Content: prompt.SystemPrompt}}
@@ -373,6 +379,9 @@ func (r *Runner) buildTools() {
 				r.w.TakeItemAt(r.w.Pos())
 				r.backpack = append(r.backpack, it.Name)
 				r.lastItemName, r.lastItemDesc = it.Name, it.Desc
+				if it.Name == world.KeyItem.Name { // the key in the pack = the return leg (hasKey)
+					r.w.TakeKey()
+				}
 				return "You pick up " + it.Name + " and put it in your backpack. Looking closely: " + it.Desc, ""
 			},
 		}
@@ -388,6 +397,10 @@ func (r *Runner) buildTools() {
 				for i, name := range r.backpack {
 					if strings.Contains(strings.ToLower(name), q) || strings.Contains(q, strings.ToLower(name)) {
 						r.backpack = append(r.backpack[:i], r.backpack[i+1:]...)
+						if name == world.KeyItem.Name { // dropping the key ends the return leg; it lands here, recoverable
+							r.w.DropKey()
+							return "you set " + name + " down here", ""
+						}
 						return "you drop " + name, ""
 					}
 				}
@@ -724,12 +737,13 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	// Phase transition: once the key is taken, surface a DURABLE objective cue every
 	// turn (the one-turn pickup message vanishes under no-context, so the agent kept
 	// pursuing the fetch and perseverated). This switches it to the return+unlock phase.
-	if r.cfg.EmergentGoal && r.w.IsQuest() && r.w.HasKey() && !r.unlocked {
-		// Deus-ex-machina (acknowledged): there is no diegetic clue at the key, and the
-		// model does not spontaneously recognize "objective complete", so the system
-		// announces the phase change. The set_goal option remains offered (below), so we
-		// can observe whether the agent ALSO re-authors its own goal — the agent-managed
-		// transition we ultimately want.
+	if r.cfg.EmergentGoal && r.w.IsQuest() && r.w.HasKey() && !r.unlocked && !r.w.KeyIsItem() {
+		// Deus-ex-machina (non-backpack quests): there is no diegetic clue at the key, and
+		// the model does not spontaneously recognize "objective complete", so the system
+		// announces the phase change. In key-as-item mode this cue is GONE — the phase
+		// signal is the key in the inventory (self-state, shown every turn) + the key's own
+		// "it fits the device where you began" + the return beacon + the goal node. The test
+		// of #2: can the agent manage the transition from those, without being told?
 		v.State = append(v.State, "You have the key. You can now go back and unlock the strange device with the key and the PIN.")
 	}
 	// Engine error-monitoring: if it has been stuck trying the same move, say so.

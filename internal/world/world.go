@@ -131,6 +131,13 @@ var itemPool = []Item{
 	{"a shard of glass", "a jagged shard of glass; sharp and likely useless."},
 }
 
+// KeyItem is the fetch-quest key when it is a backpack item (backpack+quest mode).
+// Its description is diegetic: looking at the key tells you what it opens, so the
+// agent can infer the return-and-unlock phase from the object itself (perception),
+// not from a system cue. hasKey tracks whether it is in the pack; discarding it lays
+// it back down.
+var KeyItem = Item{"the iron key", "a heavy old iron key, cold to the touch; it plainly fits the strange device where your journey began."}
+
 // Beacon is a tall, fixed landmark the Wawa sees from a distance: it yields a
 // bearing, a rough distance, and — across turns — whether the Wawa is gaining on
 // it. Beacons are the allocentric reference frame (and the "warmer/colder" signal)
@@ -188,6 +195,7 @@ type World struct {
 	terminal     Point // the device's cell — the return target; NOT a beacon, so homing back needs memory
 	hasTerminal  bool  // this world is a quest world
 	hasKey       bool  // the Wawa has taken the key (reached the Spire) and must now return to the terminal
+	keyIsItem    bool  // backpack+quest mode: the key is a backpack item (picked up, not auto-granted); its presence in the pack is the agent's own phase signal
 	prevTermDist int   // Manhattan distance to the terminal at the last turn's start (for the memory-beacon trend)
 	haveTermPrev bool  // whether prevTermDist is set yet (false on the first turn of a trial)
 	// Path integration (the "ant home-vector") — a felt sense of displacement from the
@@ -416,6 +424,9 @@ func (wd *World) Respawn() {
 	wd.prevBeaconDist = nil // the warmer/colder trend restarts each trial (no carry-over)
 	wd.dayTurn = 0          // a fresh day each trial
 	wd.hasKey = false       // each trial is a fresh round trip
+	if wd.keyIsItem {       // re-lay the key for the new trial's fetch (items don't otherwise respawn)
+		wd.placeKeyItem()
+	}
 	wd.haveTermPrev = false
 	wd.haveStartPrev = false // path-integration trend restarts each trial
 	wd.readClues = map[Point]bool{} // clues are re-readable once per trial
@@ -464,6 +475,45 @@ func (wd *World) IsQuest() bool { return wd.hasTerminal }
 
 // HasKey reports whether the Wawa has taken the key (the return leg is in progress).
 func (wd *World) HasKey() bool { return wd.hasKey }
+
+// KeyIsItem reports whether the key is a backpack item (so the loop knows not to
+// inject the system phase cue — the key in the inventory is the signal instead).
+func (wd *World) KeyIsItem() bool { return wd.keyIsItem }
+
+// SetKeyAsItem makes the quest key a backpack item: it is no longer auto-granted on
+// reaching the Spire; it lies there to be picked up (and, with a full pack, forces a
+// discard). hasKey becomes true only when the key is in the pack.
+func (wd *World) SetKeyAsItem() {
+	wd.keyIsItem = true
+	wd.placeKeyItem()
+}
+
+// placeKeyItem lays the key on the target cell (the Spire). Called when the key is
+// armed as an item and re-called on respawn (each trial is a fresh fetch).
+func (wd *World) placeKeyItem() {
+	if wd.target == nil {
+		return
+	}
+	if wd.items == nil {
+		wd.items = map[Point]Item{}
+	}
+	wd.items[*wd.target] = KeyItem
+}
+
+// TakeKey marks the key held — called when the key item enters the backpack.
+func (wd *World) TakeKey() { wd.hasKey = true }
+
+// DropKey marks the key no longer held and lays it back on the current cell, so a
+// discarded key is recoverable (not destroyed). Only meaningful in key-as-item mode.
+func (wd *World) DropKey() {
+	wd.hasKey = false
+	if wd.keyIsItem {
+		if wd.items == nil {
+			wd.items = map[Point]Item{}
+		}
+		wd.items[wd.pos] = KeyItem
+	}
+}
 
 // Terminal returns the device's cell (the return target), and whether this is a quest.
 func (wd *World) Terminal() (Point, bool) { return wd.terminal, wd.hasTerminal }
@@ -878,7 +928,9 @@ func (wd *World) Apply(actionID string) Outcome {
 	// Quest: stepping onto the Spire (the key, at the mountain's foot) takes it and
 	// flips the objective to the return. Guarded so it fires exactly once.
 	keySuffix := ""
-	if wd.hasTerminal && !wd.hasKey && wd.target != nil && dest == *wd.target {
+	if wd.hasTerminal && !wd.hasKey && !wd.keyIsItem && wd.target != nil && dest == *wd.target {
+		// Auto-grant (non-backpack quests). In key-as-item mode the key is instead a
+		// ground item at the Spire that must be picked up — see pick_up / TakeKey.
 		wd.hasKey = true
 		keySuffix = " You take the key — now return to where you began."
 	}
