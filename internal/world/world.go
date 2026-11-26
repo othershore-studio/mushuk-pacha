@@ -18,6 +18,7 @@ package world
 import (
 	"fmt"
 	"math/rand"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -663,6 +664,29 @@ func (wd *World) PlaceItems(rnd *rand.Rand, n int) {
 	wd.items = map[Point]Item{}
 	for i := 0; i < n && i < len(cells); i++ {
 		wd.items[cells[i]] = itemPool[rnd.Intn(len(itemPool))]
+	}
+}
+
+// PlaceItemsClustered drops a balanced mix (3 valuable/useful, 3 junk) on the open
+// cells NEAREST the start, shuffled onto them (seeded, no order bias), so the Wawa
+// walks through all six early and — with a small backpack — must choose what to keep.
+func (wd *World) PlaceItemsClustered(rnd *rand.Rand) {
+	mix := []Item{itemPool[0], itemPool[2], itemPool[3], itemPool[5], itemPool[6], itemPool[8]} // coin, knife, lantern | rock, pebble, glass
+	rnd.Shuffle(len(mix), func(i, j int) { mix[i], mix[j] = mix[j], mix[i] })
+	var cells []Point
+	for y := 0; y < wd.h; y++ {
+		for x := 0; x < wd.w; x++ {
+			if p := (Point{x, y}); wd.tiles[y][x] == Ground && p != wd.start {
+				cells = append(cells, p)
+			}
+		}
+	}
+	sort.Slice(cells, func(i, j int) bool { return manhattan(cells[i], wd.start) < manhattan(cells[j], wd.start) })
+	wd.items = map[Point]Item{}
+	for i, it := range mix {
+		if i < len(cells) {
+			wd.items[cells[i]] = it
+		}
 	}
 }
 

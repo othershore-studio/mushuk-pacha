@@ -191,6 +191,8 @@ func cmdRun(argv []string) error {
 	emergentGoal := fs.Bool("emergent-goal", false, "probe: give no goal; the agent must 'check the device' then commit (tests whether the diegetic loop fires)")
 	commitAs := fs.String("commit-as", "goal", "emergent-goal probe: frame the commit action as 'goal' (default), 'memory', or 'journal' — tests whether the label drives engagement")
 	backpack := fs.Bool("backpack", false, "scatter collectable items + a backpack (pick up / discard / check / save-info); tests what the Wawa collects and remembers")
+	bagCap := fs.Int("bag-cap", 0, "backpack capacity (0 = 10); a small cap forces discard choices = a valuation test")
+	clusterItems := fs.Bool("cluster-items", false, "place a balanced mix clustered near the start (encounters several) instead of scattered")
 	if err := fs.Parse(argv); err != nil {
 		return err
 	}
@@ -231,7 +233,8 @@ func cmdRun(argv []string) error {
 		Seed: *seed, MaxTurns: *turns, Trials: *trials, ResetEvery: *reset, CognitiveCap: *cap_,
 		TurnDelay: *delay, Dir: *dir, WorldTmpl: tmpl, Quiet: *quiet,
 		KhipuOff: *khipuOff, AblateAtTrial: *ablateAt, AutoJournal: *autoJournal, KeepContext: *keepContext,
-		NoHeading: *noHeading, Hygiene: *hygiene, Temp: t, EmergentGoal: *emergentGoal, CommitAs: *commitAs, Backpack: *backpack,
+		NoHeading: *noHeading, Hygiene: *hygiene, Temp: t, EmergentGoal: *emergentGoal, CommitAs: *commitAs,
+		Backpack: *backpack, BagCap: *bagCap, ClusterItems: *clusterItems,
 	})
 	if err != nil {
 		return err

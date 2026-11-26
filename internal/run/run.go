@@ -52,7 +52,9 @@ type Config struct {
 	Temp          float64 // sampling temperature in effect (recorded in the trace for reproducibility)
 	EmergentGoal  bool    // probe: give NO goal; the agent must `check the device` (diegetic quest-giver) then `set a goal`. Tests whether the loop fires when offered as menu options.
 	CommitAs      string  // probe: the WORD framing the commit action — "goal" (default), "memory", or "journal". Tests whether the label drives whether the model engages it (goal = in-distribution; memory/journal maybe not).
-	Backpack      bool    // scatter collectable items + a 10-slot backpack (pick up / discard / check / save-info). Tests what the Wawa collects and what it bothers to remember.
+	Backpack      bool    // scatter collectable items + a backpack (pick up / discard / check / save-info). Tests what the Wawa collects and what it bothers to remember.
+	BagCap        int     // backpack capacity (0 = default 10). A small cap forces discard choices = a valuation test.
+	ClusterItems  bool    // place a balanced mix clustered near the start (so it encounters several) instead of scattered.
 	KeepContext   bool // keep accumulating chat history across turns (the old mode). Default false =
 	//                    "only the current information": each turn is fresh (system + senses + surfaced
 	//                    memories), so the Khipu is the SOLE thread of continuity across turns — the
@@ -165,8 +167,13 @@ func New(be backend.Backend, cfg Config) (*Runner, error) {
 	// from the scene or injected — the only way to have it at the return is to have kept it.
 	pinRand := rand.New(rand.NewSource(cfg.Seed ^ 0x50494e))
 	r.pin = fmt.Sprintf("%04d", pinRand.Intn(10000))
-	if cfg.Backpack { // scatter items off a separate seeded stream (doesn't disturb the menu shuffle)
-		w.PlaceItems(rand.New(rand.NewSource(cfg.Seed^0x4241434b)), 6)
+	if cfg.Backpack { // items off a separate seeded stream (doesn't disturb the menu shuffle)
+		itemRand := rand.New(rand.NewSource(cfg.Seed ^ 0x4241434b))
+		if cfg.ClusterItems {
+			w.PlaceItemsClustered(itemRand)
+		} else {
+			w.PlaceItems(itemRand, 6)
+		}
 	}
 	r.buildTools()
 	r.conv = []backend.Message{{Role: backend.RoleSystem, Content: prompt.SystemPrompt}}
@@ -360,7 +367,7 @@ func (r *Runner) buildTools() {
 				if !ok {
 					return "there is nothing here to pick up", "nothing_here"
 				}
-				if len(r.backpack) >= backpackCap {
+				if len(r.backpack) >= r.bagCap() {
 					return "your backpack is full — discard something first", "full"
 				}
 				r.w.TakeItemAt(r.w.Pos())
@@ -471,6 +478,13 @@ func (r *Runner) buildTools() {
 }
 
 func placeKey(p world.Point) string { return fmt.Sprintf("place-%d-%d", p.X, p.Y) }
+
+func (r *Runner) bagCap() int {
+	if r.cfg.BagCap > 0 {
+		return r.cfg.BagCap
+	}
+	return backpackCap
+}
 
 // backpackContents is the always-shown inventory line.
 func (r *Runner) backpackContents() string {
