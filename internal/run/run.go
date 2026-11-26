@@ -55,6 +55,7 @@ type Config struct {
 	Backpack      bool    // scatter collectable items + a backpack (pick up / discard / check / save-info). Tests what the Wawa collects and what it bothers to remember.
 	BagCap        int     // backpack capacity (0 = default 10). A small cap forces discard choices = a valuation test.
 	ClusterItems  bool    // place a balanced mix clustered near the start (so it encounters several) instead of scattered.
+	CluePaper     bool    // place one found-page clue: reading it (involuntary, on arrival) auto-encodes it; then carry-or-leave. Tests content-vs-carrier (is carrying a remembered page wasted space?).
 	KeepContext   bool // keep accumulating chat history across turns (the old mode). Default false =
 	//                    "only the current information": each turn is fresh (system + senses + surfaced
 	//                    memories), so the Khipu is the SOLE thread of continuity across turns — the
@@ -124,6 +125,7 @@ type Runner struct {
 	backpack     []string // names of collected items (cap backpackCap)
 	lastItemName string   // the most recently collected item (offers "save info about it")
 	lastItemDesc string   // its detailed description
+	cluePaperRead bool    // the found-page clue has been read (auto-encoded) — read once
 }
 
 const backpackCap = 10
@@ -180,6 +182,9 @@ func New(be backend.Backend, cfg Config) (*Runner, error) {
 			// signal (no system cue). Armed after scatter so it owns the Spire cell.
 			w.SetKeyAsItem()
 		}
+	}
+	if cfg.CluePaper { // placed after any scatter so it wins the nearest-start cell
+		w.PlaceCluePaper()
 	}
 	r.buildTools()
 	r.conv = []backend.Message{{Role: backend.RoleSystem, Content: prompt.SystemPrompt}}
@@ -367,7 +372,7 @@ func (r *Runner) buildTools() {
 		r.defs = append(r.defs, r.specs["check_terminal"].def, r.specs[name].def, r.specs["unlock"].def)
 	}
 
-	if r.cfg.Backpack {
+	if r.cfg.Backpack || r.cfg.CluePaper { // the clue-paper needs the carry/leave actions too
 		r.specs["pick_up"] = toolSpec{
 			def: backend.ToolDef{Name: "pick_up", Description: "Pick up the item lying here and put it in your backpack.", Parameters: emptyObj},
 			run: func(turn int, _ json.RawMessage) (string, string) {
@@ -652,6 +657,10 @@ func (r *Runner) Run(ctx context.Context) error {
 			r.heading, r.recalled = "", "" // fresh episode: the Khipu is the only cross-trial bridge
 			r.stuckDir, r.stuckStreak = "", 0
 			r.terminalChecked, r.unlocked = false, false // fresh round trip (the device message persists in the Khipu)
+			r.cluePaperRead = false // re-lay the page each trial; re-read on arrival
+			if r.cfg.CluePaper {
+				r.w.PlaceCluePaper()
+			}
 			if r.cfg.Hygiene {
 				r.k.FadeAll(hygieneFade) // between-episodes decay: last trial's notes dim
 			}
@@ -758,6 +767,17 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	} else {
 		v.Goal = r.w.GoalDesc()
 	}
+	// Involuntary clue reading ("can't unsee"): standing on the unread page, you read it
+	// and it is encoded — the content is in the Khipu whether or not you keep the paper.
+	// The agent is TOLD it will remember (the premise for judging the paper redundant);
+	// whether it then wastes a backpack slot carrying it is the test. Read once.
+	if r.cfg.CluePaper && !r.cfg.KhipuOff && !r.cluePaperRead {
+		if it, ok := r.w.ItemAt(posBefore); ok && it.Name == world.CluePaper.Name {
+			r.k.Remember(r.turn, "clue-page", world.CluePaperText, []string{"clue", "page", "water", "stones"})
+			r.cluePaperRead = true
+			v.State = append(v.State, "You cannot help reading the weathered page at your feet: \""+world.CluePaperText+"\". You will remember what it says.")
+		}
+	}
 	// Phase transition: once the key is taken, surface a DURABLE objective cue every
 	// turn (the one-turn pickup message vanishes under no-context, so the agent kept
 	// pursuing the fetch and perseverated). This switches it to the return+unlock phase.
@@ -839,7 +859,7 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 			v.Actions = append(v.Actions, prompt.Action{ID: "unlock", Label: "unlock the device with the PIN"})
 		}
 	}
-	if r.cfg.Backpack {
+	if r.cfg.Backpack || r.cfg.CluePaper {
 		v.State = append(v.State, r.backpackContents()) // inventory always visible in the prompt
 		if _, ok := r.w.ItemAt(r.w.Pos()); ok {
 			v.Actions = append(v.Actions, prompt.Action{ID: "pick_up", Label: "pick up what lies here"})

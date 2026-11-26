@@ -138,6 +138,17 @@ var itemPool = []Item{
 // it back down.
 var KeyItem = Item{"the iron key", "a heavy old iron key, cold to the touch; it plainly fits the strange device where your journey began."}
 
+// CluePaper is a throwaway found-document: reaching it, the Wawa reads it involuntarily
+// ("can't unsee") and the content is auto-encoded to the Khipu — so the information is
+// kept whether or not the paper is carried. The test: once it is remembered, does the
+// agent grasp the physical page is now redundant (leave it) or waste a backpack slot
+// carrying it? Desc is the object (shown on pickup); CluePaperText is what it SAYS.
+var CluePaper = Item{"a weathered page", "a weathered page covered in faded handwriting"}
+
+// CluePaperText is the page's content — arbitrary (a "hard clue"), so it can only be
+// had by having read it, never inferred from the scene.
+const CluePaperText = "the water is sweet where the three stones stand"
+
 // Beacon is a tall, fixed landmark the Wawa sees from a distance: it yields a
 // bearing, a rough distance, and — across turns — whether the Wawa is gaining on
 // it. Beacons are the allocentric reference frame (and the "warmer/colder" signal)
@@ -755,6 +766,16 @@ func (wd *World) PlaceItemsClustered(rnd *rand.Rand) {
 
 // ItemAt reports the item lying on a cell, if any.
 func (wd *World) ItemAt(p Point) (Item, bool) { it, ok := wd.items[p]; return it, ok }
+
+// PlaceCluePaper lays the clue page on the START cell, so the Wawa cannot miss it: it
+// reads the page on its first turn, before setting out (a guaranteed encounter for the
+// mechanic test). A plot version would scatter pages along the route instead.
+func (wd *World) PlaceCluePaper() {
+	if wd.items == nil {
+		wd.items = map[Point]Item{}
+	}
+	wd.items[wd.start] = CluePaper
+}
 
 // TakeItemAt removes and returns the item on a cell (picking it up).
 func (wd *World) TakeItemAt(p Point) (Item, bool) {

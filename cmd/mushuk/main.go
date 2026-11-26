@@ -193,6 +193,7 @@ func cmdRun(argv []string) error {
 	backpack := fs.Bool("backpack", false, "scatter collectable items + a backpack (pick up / discard / check / save-info); tests what the Wawa collects and remembers")
 	bagCap := fs.Int("bag-cap", 0, "backpack capacity (0 = 10); a small cap forces discard choices = a valuation test")
 	clusterItems := fs.Bool("cluster-items", false, "place a balanced mix clustered near the start (encounters several) instead of scattered")
+	cluePaper := fs.Bool("clue-paper", false, "place one found-page clue near the start: reading it (involuntary, on arrival) auto-encodes it; then carry-or-leave (tests content-vs-carrier)")
 	if err := fs.Parse(argv); err != nil {
 		return err
 	}
@@ -234,7 +235,7 @@ func cmdRun(argv []string) error {
 		TurnDelay: *delay, Dir: *dir, WorldTmpl: tmpl, Quiet: *quiet,
 		KhipuOff: *khipuOff, AblateAtTrial: *ablateAt, AutoJournal: *autoJournal, KeepContext: *keepContext,
 		NoHeading: *noHeading, Hygiene: *hygiene, Temp: t, EmergentGoal: *emergentGoal, CommitAs: *commitAs,
-		Backpack: *backpack, BagCap: *bagCap, ClusterItems: *clusterItems,
+		Backpack: *backpack, BagCap: *bagCap, ClusterItems: *clusterItems, CluePaper: *cluePaper,
 	})
 	if err != nil {
 		return err
