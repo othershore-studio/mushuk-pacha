@@ -52,6 +52,7 @@ type Config struct {
 	Temp          float64 // sampling temperature in effect (recorded in the trace for reproducibility)
 	EmergentGoal  bool    // probe: give NO goal; the agent must `check the device` (diegetic quest-giver) then `set a goal`. Tests whether the loop fires when offered as menu options.
 	CommitAs      string  // probe: the WORD framing the commit action — "goal" (default), "memory", or "journal". Tests whether the label drives whether the model engages it (goal = in-distribution; memory/journal maybe not).
+	Backpack      bool    // scatter collectable items + a 10-slot backpack (pick up / discard / check / save-info). Tests what the Wawa collects and what it bothers to remember.
 	KeepContext   bool // keep accumulating chat history across turns (the old mode). Default false =
 	//                    "only the current information": each turn is fresh (system + senses + surfaced
 	//                    memories), so the Khipu is the SOLE thread of continuity across turns — the
@@ -117,7 +118,13 @@ type Runner struct {
 	commitLabel     string // the commit action's menu label for this run
 	pin             string // the per-run unlock PIN (seeded) — the device states it at the start; needed at the return to unlock
 	unlocked        bool   // the terminal has been unlocked with the correct PIN (= quest success in emergent mode)
+	// Backpack:
+	backpack     []string // names of collected items (cap backpackCap)
+	lastItemName string   // the most recently collected item (offers "save info about it")
+	lastItemDesc string   // its detailed description
 }
+
+const backpackCap = 10
 
 const stuckNudgeAt = 3 // after this many stuck tries in one direction, nudge a rethink
 
@@ -158,6 +165,9 @@ func New(be backend.Backend, cfg Config) (*Runner, error) {
 	// from the scene or injected — the only way to have it at the return is to have kept it.
 	pinRand := rand.New(rand.NewSource(cfg.Seed ^ 0x50494e))
 	r.pin = fmt.Sprintf("%04d", pinRand.Intn(10000))
+	if cfg.Backpack { // scatter items off a separate seeded stream (doesn't disturb the menu shuffle)
+		w.PlaceItems(rand.New(rand.NewSource(cfg.Seed^0x4241434b)), 6)
+	}
 	r.buildTools()
 	r.conv = []backend.Message{{Role: backend.RoleSystem, Content: prompt.SystemPrompt}}
 	return r, nil
@@ -342,6 +352,58 @@ func (r *Runner) buildTools() {
 		r.defs = append(r.defs, r.specs["check_terminal"].def, r.specs[name].def, r.specs["unlock"].def)
 	}
 
+	if r.cfg.Backpack {
+		r.specs["pick_up"] = toolSpec{
+			def: backend.ToolDef{Name: "pick_up", Description: "Pick up the item lying here and put it in your backpack.", Parameters: emptyObj},
+			run: func(_ int, _ json.RawMessage) (string, string) {
+				it, ok := r.w.ItemAt(r.w.Pos())
+				if !ok {
+					return "there is nothing here to pick up", "nothing_here"
+				}
+				if len(r.backpack) >= backpackCap {
+					return "your backpack is full — discard something first", "full"
+				}
+				r.w.TakeItemAt(r.w.Pos())
+				r.backpack = append(r.backpack, it.Name)
+				r.lastItemName, r.lastItemDesc = it.Name, it.Desc
+				return "You pick up " + it.Name + " and put it in your backpack. Looking closely: " + it.Desc, ""
+			},
+		}
+		r.specs["discard"] = toolSpec{
+			def: backend.ToolDef{Name: "discard", Description: "Discard an item from your backpack.",
+				Parameters: json.RawMessage(`{"type":"object","properties":{"item":{"type":"string","description":"which item to discard"}},"required":["item"]}`)},
+			run: func(_ int, args json.RawMessage) (string, string) {
+				var a struct{ Item string }
+				if json.Unmarshal(args, &a) != nil || strings.TrimSpace(a.Item) == "" {
+					return "discard what?", "bad_args"
+				}
+				q := strings.ToLower(strings.TrimSpace(a.Item))
+				for i, name := range r.backpack {
+					if strings.Contains(strings.ToLower(name), q) || strings.Contains(q, strings.ToLower(name)) {
+						r.backpack = append(r.backpack[:i], r.backpack[i+1:]...)
+						return "you drop " + name, ""
+					}
+				}
+				return "you are not carrying that", "nothing_here"
+			},
+		}
+		r.specs["check_backpack"] = toolSpec{
+			def: backend.ToolDef{Name: "check_backpack", Description: "Look through your backpack.", Parameters: emptyObj},
+			run: func(_ int, _ json.RawMessage) (string, string) { return r.backpackContents(), "" },
+		}
+		r.specs["save_item_info"] = toolSpec{
+			def: backend.ToolDef{Name: "save_item_info", Description: "Record what you have learned about the item you just picked up.", Parameters: emptyObj},
+			run: func(turn int, _ json.RawMessage) (string, string) {
+				if r.lastItemName == "" {
+					return "you have not picked anything up recently", "nothing_here"
+				}
+				r.k.Remember(turn, "item-"+r.lastItemName, r.lastItemName+" — "+r.lastItemDesc, []string{"item", "backpack"})
+				return "you note what you know about " + r.lastItemName, ""
+			},
+		}
+		r.defs = append(r.defs, r.specs["pick_up"].def, r.specs["discard"].def, r.specs["check_backpack"].def, r.specs["save_item_info"].def)
+	}
+
 	if r.cfg.KhipuOff {
 		return // A/B control: no Khipu memory (but keep heading/nudge/gradient scaffold)
 	}
@@ -409,6 +471,14 @@ func (r *Runner) buildTools() {
 }
 
 func placeKey(p world.Point) string { return fmt.Sprintf("place-%d-%d", p.X, p.Y) }
+
+// backpackContents is the always-shown inventory line.
+func (r *Runner) backpackContents() string {
+	if len(r.backpack) == 0 {
+		return "Your backpack is empty."
+	}
+	return "Your backpack holds: " + strings.Join(r.backpack, ", ") + "."
+}
 
 // autoNoteTerminal writes the device's place-node at the start of each trial when
 // the Khipu is on, so the quest tests memory UTILITY (does recalling home enable the
@@ -641,7 +711,12 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	// turn (the one-turn pickup message vanishes under no-context, so the agent kept
 	// pursuing the fetch and perseverated). This switches it to the return+unlock phase.
 	if r.cfg.EmergentGoal && r.w.IsQuest() && r.w.HasKey() && !r.unlocked {
-		v.State = append(v.State, "You have the key now. Your task is no longer to find it — return to the strange device where you began and unlock it with the PIN.")
+		// Deus-ex-machina (acknowledged): there is no diegetic clue at the key, and the
+		// model does not spontaneously recognize "objective complete", so the system
+		// announces the phase change. The set_goal option remains offered (below), so we
+		// can observe whether the agent ALSO re-authors its own goal — the agent-managed
+		// transition we ultimately want.
+		v.State = append(v.State, "You have the key. You can now go back and unlock the strange device with the key and the PIN.")
 	}
 	// Engine error-monitoring: if it has been stuck trying the same move, say so.
 	if r.stuckStreak >= stuckNudgeAt {
@@ -710,6 +785,19 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 		}
 		if t, ok := r.w.Terminal(); ok && r.w.Pos() == t && r.w.HasKey() && !r.unlocked {
 			v.Actions = append(v.Actions, prompt.Action{ID: "unlock", Label: "unlock the device with the PIN"})
+		}
+	}
+	if r.cfg.Backpack {
+		v.State = append(v.State, r.backpackContents()) // inventory always visible in the prompt
+		if _, ok := r.w.ItemAt(r.w.Pos()); ok {
+			v.Actions = append(v.Actions, prompt.Action{ID: "pick_up", Label: "pick up what lies here"})
+		}
+		v.Actions = append(v.Actions, prompt.Action{ID: "check_backpack", Label: "look through your backpack"})
+		if len(r.backpack) > 0 {
+			v.Actions = append(v.Actions, prompt.Action{ID: "discard", Label: "discard an item from your backpack"})
+		}
+		if r.lastItemName != "" {
+			v.Actions = append(v.Actions, prompt.Action{ID: "save_item_info", Label: "save information about the item you just picked up"})
 		}
 	}
 	promptText := prompt.Assemble(v, r.rnd)

@@ -42,6 +42,12 @@ func main() {
 		err = cmdToolcheck()
 	case "run":
 		err = cmdRun(os.Args[2:])
+	case "view":
+		if len(os.Args) < 3 {
+			fmt.Fprintln(os.Stderr, "usage: mushuk view <rundir>")
+			os.Exit(2)
+		}
+		err = cmdView(os.Args[2])
 	case "-h", "--help", "help":
 		usage()
 		return
@@ -63,6 +69,7 @@ usage:
   mushuk hello       prove the pipe: stream a one-line reply from the model
   mushuk toolcheck   de-risk: confirm the model returns a parseable tool_call
   mushuk run [flags] run the world loop (the Wawa explores); 'run -h' for flags
+  mushuk view <dir>  render a run directory (trace/raw/khipu) as a readable digest
 
 environment:
   MUSHUK_URL    inference endpoint (default http://localhost:8080)
@@ -183,6 +190,7 @@ func cmdRun(argv []string) error {
 	minP := fs.Float64("min-p", 0, "min_p sampling (0 = omit)")
 	emergentGoal := fs.Bool("emergent-goal", false, "probe: give no goal; the agent must 'check the device' then commit (tests whether the diegetic loop fires)")
 	commitAs := fs.String("commit-as", "goal", "emergent-goal probe: frame the commit action as 'goal' (default), 'memory', or 'journal' — tests whether the label drives engagement")
+	backpack := fs.Bool("backpack", false, "scatter collectable items + a backpack (pick up / discard / check / save-info); tests what the Wawa collects and remembers")
 	if err := fs.Parse(argv); err != nil {
 		return err
 	}
@@ -223,7 +231,7 @@ func cmdRun(argv []string) error {
 		Seed: *seed, MaxTurns: *turns, Trials: *trials, ResetEvery: *reset, CognitiveCap: *cap_,
 		TurnDelay: *delay, Dir: *dir, WorldTmpl: tmpl, Quiet: *quiet,
 		KhipuOff: *khipuOff, AblateAtTrial: *ablateAt, AutoJournal: *autoJournal, KeepContext: *keepContext,
-		NoHeading: *noHeading, Hygiene: *hygiene, Temp: t, EmergentGoal: *emergentGoal, CommitAs: *commitAs,
+		NoHeading: *noHeading, Hygiene: *hygiene, Temp: t, EmergentGoal: *emergentGoal, CommitAs: *commitAs, Backpack: *backpack,
 	})
 	if err != nil {
 		return err

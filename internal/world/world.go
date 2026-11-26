@@ -17,6 +17,7 @@ package world
 
 import (
 	"fmt"
+	"math/rand"
 	"strconv"
 	"strings"
 
@@ -106,6 +107,29 @@ const (
 // Point is a grid coordinate (x = column, y = row; y grows downward).
 type Point struct{ X, Y int }
 
+// Item is a collectable thing lying in the world: a short name (what you see) and a
+// detailed description (revealed when you pick it up). Items vary in obvious value —
+// the test is what the Wawa chooses to collect and remember.
+type Item struct {
+	Name string
+	Desc string
+}
+
+// itemPool is the set of items scattered when the backpack is enabled: a deliberate
+// mix of valuable, useful, and junk, so collection/retention can be seen to
+// discriminate (or not). Value lives only in the description for now (no mechanics).
+var itemPool = []Item{
+	{"a gold coin", "a heavy gold coin, old but clearly worth something."},
+	{"a silver ring", "a silver ring set with a small stone; it looks precious."},
+	{"a Swiss army knife", "a folding knife with many tools — blades, a screwdriver, scissors; useful for all sorts of tasks."},
+	{"a small lantern", "a small oil lantern; it could give light in the dark."},
+	{"a coil of rope", "a long, sturdy coil of rope."},
+	{"a strangely shaped rock", "an oddly shaped rock; curious to look at but of no obvious use."},
+	{"a smooth pebble", "a small grey pebble, smooth and unremarkable."},
+	{"a bright feather", "a bright blue feather, pretty but fragile."},
+	{"a shard of glass", "a jagged shard of glass; sharp and likely useless."},
+}
+
 // Beacon is a tall, fixed landmark the Wawa sees from a distance: it yields a
 // bearing, a rough distance, and — across turns — whether the Wawa is gaining on
 // it. Beacons are the allocentric reference frame (and the "warmer/colder" signal)
@@ -170,6 +194,7 @@ type World struct {
 	// NOT vision: always present, works in the dark. The entorhinal self-location layer.
 	prevStartDist int
 	haveStartPrev bool
+	items         map[Point]Item // collectable things scattered in the world (backpack mode)
 }
 
 // DefaultIsland is a small, hand-authored world: water border, a hill and a
@@ -560,6 +585,9 @@ func (wd *World) View() prompt.View {
 	if hv := wd.homeVectorLine(); hv != "" { // path-integration self-location — always on, even at night
 		v.State = append(v.State, hv)
 	}
+	if it, ok := wd.items[wd.pos]; ok { // something collectable lies underfoot
+		v.State = append(v.State, "Here on the ground lies "+it.Name+".")
+	}
 	// Tall landmarks, visible map-wide: bearing + a rough (fuzzy) distance + whether
 	// the Wawa is gaining on them since last turn. This is the allocentric frame and
 	// the warmer/colder signal a purely-egocentric agent lacks — the fix for the
@@ -617,6 +645,38 @@ func isNight(dayTurn int) bool { return dayTurn/sunPhaseLen >= len(sunPhases)-1 
 // turn — EVERY turn, whether or not a world-action committed — so time passes even
 // while the Wawa dithers (which is what a sense of time is for).
 func (wd *World) AdvanceTime() { wd.dayTurn++ }
+
+// PlaceItems scatters n items (random from the pool) on open-ground cells, seeded for
+// reproducibility. Skips the start cell. Items survive Respawn restore (they are not
+// part of the tile grid), so they persist across trials unless picked up.
+func (wd *World) PlaceItems(rnd *rand.Rand, n int) {
+	var cells []Point
+	for y := 0; y < wd.h; y++ {
+		for x := 0; x < wd.w; x++ {
+			p := Point{x, y}
+			if wd.tiles[y][x] == Ground && p != wd.start {
+				cells = append(cells, p)
+			}
+		}
+	}
+	rnd.Shuffle(len(cells), func(i, j int) { cells[i], cells[j] = cells[j], cells[i] })
+	wd.items = map[Point]Item{}
+	for i := 0; i < n && i < len(cells); i++ {
+		wd.items[cells[i]] = itemPool[rnd.Intn(len(itemPool))]
+	}
+}
+
+// ItemAt reports the item lying on a cell, if any.
+func (wd *World) ItemAt(p Point) (Item, bool) { it, ok := wd.items[p]; return it, ok }
+
+// TakeItemAt removes and returns the item on a cell (picking it up).
+func (wd *World) TakeItemAt(p Point) (Item, bool) {
+	it, ok := wd.items[p]
+	if ok {
+		delete(wd.items, p)
+	}
+	return it, ok
+}
 
 // homeVectorLine is the path-integration body-sense: a felt bearing + rough distance
 // (+ warmer/colder) to where the journey began. Proprioception, not memory or vision —
