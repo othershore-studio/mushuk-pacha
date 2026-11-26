@@ -222,6 +222,8 @@ func (r *Runner) buildTools() {
 	for _, wa := range []struct{ name, desc string }{
 		{"rest", "Rest for a moment."},
 		{"eat", "Eat what is here."},
+		{"sleep", "Sleep through the night."},
+		{"wait", "Wait a while as time passes."},
 	} {
 		wa := wa
 		spec := toolSpec{

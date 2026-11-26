@@ -482,6 +482,58 @@ func hasAction(v prompt.View, id string) bool {
 	return false
 }
 
+func hasAnyMove(v prompt.View) bool {
+	for _, a := range v.Actions {
+		if strings.HasPrefix(a.ID, "move_") {
+			return true
+		}
+	}
+	return false
+}
+
+// At night the menu is only sleep + wait (no stumbling in the dark); sleeping carries
+// the Wawa into daylight (movement restored); and the clock WRAPS — a fresh dawn comes
+// after the night, so being benighted is a pause, not a dead end.
+func TestSun_NightSleepWaitAndCycle(t *testing.T) {
+	w, _ := world.Parse("~~~~~~\n~@...A~\n~~~~~~") // room to move east by day
+	for i := 0; i < 70; i++ {                      // phases 0-4 are day (0-69); night begins at 70
+		w.AdvanceTime()
+	}
+	v := w.View()
+	if !hasAction(v, "sleep") || !hasAction(v, "wait") {
+		t.Fatalf("at night the menu must offer sleep and wait")
+	}
+	if hasAnyMove(v) || hasAction(v, "rest") {
+		t.Error("at night there should be no movement or rest, only sleep/wait")
+	}
+	night := false
+	for _, s := range v.State {
+		if strings.Contains(strings.ToLower(s), "night") {
+			night = true
+		}
+	}
+	if !night {
+		t.Error("the sun line should read night at turn 70")
+	}
+	// Sleeping (~8h) carries past the one-phase night into daylight: moves return.
+	o := w.Apply("sleep")
+	if !o.OK {
+		t.Fatalf("sleep should succeed: %+v", o)
+	}
+	v = w.View()
+	if hasAction(v, "sleep") || !hasAnyMove(v) {
+		t.Error("after sleeping it should be daylight again (moves restored, no sleep option)")
+	}
+	// The clock wraps on its own too: a full 84-turn cycle from dawn returns to dawn.
+	w2, _ := world.Parse("~~~~~~\n~@...A~\n~~~~~~")
+	for i := 0; i < 84; i++ {
+		w2.AdvanceTime()
+	}
+	if !hasAnyMove(w2.View()) {
+		t.Error("after a full day+night cycle, dawn should return with movement")
+	}
+}
+
 func TestNeutrality_TileDescriptions(t *testing.T) {
 	forbidden := map[string]bool{}
 	for _, w := range []string{

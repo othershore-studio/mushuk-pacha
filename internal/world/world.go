@@ -604,7 +604,8 @@ func (wd *World) View() prompt.View {
 		CameFrom: came,
 		State:    []string{wd.energyBand()},
 	}
-	canMove := wd.energy > 0
+	night := isNight(wd.dayTurn)
+	canMove := wd.energy > 0 && !night // the dark is for sleeping — no stumbling around blind
 	for _, d := range dirs {
 		nx, ny := wd.pos.X+d.dx, wd.pos.Y+d.dy
 		if !wd.inBounds(nx, ny) {
@@ -612,21 +613,29 @@ func (wd *World) View() prompt.View {
 		}
 		nt := wd.tiles[ny][nx]
 		v.Sights = append(v.Sights, prompt.Sight{Dir: d.name, Desc: nt.neutralDesc()})
-		if nt.passable() && canMove { // too tired → moves drop out of the menu, only rest/eat remain
+		if nt.passable() && canMove { // too tired (or too dark) → moves drop out of the menu
 			v.Actions = append(v.Actions, prompt.Action{ID: "move_" + d.name, Label: "move " + d.name})
 		}
 	}
-	// Standing on food → the chance to eat.
-	if wd.tileAt(wd.pos) == Food {
-		v.Actions = append(v.Actions, prompt.Action{ID: "eat", Label: "eat"})
+	if night {
+		// At night the only things to do are rest it out: sleep the night away (one choice,
+		// ~8h, waking in daylight) or wait a single turn. Movement/eat/read are gone.
+		v.Actions = append(v.Actions,
+			prompt.Action{ID: "sleep", Label: "sleep for the night"},
+			prompt.Action{ID: "wait", Label: "wait a while"})
+	} else {
+		// Standing on food → the chance to eat.
+		if wd.tileAt(wd.pos) == Food {
+			v.Actions = append(v.Actions, prompt.Action{ID: "eat", Label: "eat"})
+		}
+		// Standing on an UNREAD clue → the chance to read it (free; content kept only if
+		// recorded). Once read, the option disappears — the cell is no longer a draw.
+		if wd.tileAt(wd.pos) == Clue && !wd.readClues[wd.pos] {
+			v.Actions = append(v.Actions, prompt.Action{ID: "read", Label: "read the markings"})
+		}
+		// Rest is always available by day (how the Wawa recovers — effect discovered, not told).
+		v.Actions = append(v.Actions, prompt.Action{ID: "rest", Label: "rest"})
 	}
-	// Standing on an UNREAD clue → the chance to read it (free; content kept only if
-	// recorded). Once read, the option disappears — the cell is no longer a draw.
-	if wd.tileAt(wd.pos) == Clue && !wd.readClues[wd.pos] {
-		v.Actions = append(v.Actions, prompt.Action{ID: "read", Label: "read the markings"})
-	}
-	// Rest is always available (how the Wawa recovers — effect discovered, not told).
-	v.Actions = append(v.Actions, prompt.Action{ID: "rest", Label: "rest"})
 
 	// The sun's arc = the felt passage of time: a diegetic, identity-neutral clock so a
 	// turn reads as "present in a journey", not a fresh start, and a repeated action can
@@ -675,22 +684,26 @@ var sunPhases = []string{
 	"Night has fallen; the far landmarks are lost in the dark.",
 }
 
-const sunPhaseLen = 14 // turns per phase: a long day (phases 0-4 ≈ turns 0-69), then night
+const sunPhaseLen = 14 // turns per phase: a long day (phases 0-4 ≈ turns 0-69), then night (phase 5)
 
-// sunLine advances through the phases and then STAYS at night (no wrap within a trial):
-// one long day, then darkness for the rest of the journey. Reset each trial (Respawn).
-func sunLine(dayTurn int) string {
-	i := dayTurn / sunPhaseLen
-	if i >= len(sunPhases) {
-		i = len(sunPhases) - 1
-	}
-	return sunPhases[i]
-}
+// dayCycle is a full day+night in turns; the clock WRAPS (a new dawn after the night),
+// so being benighted is a pause, not a death sentence — the Wawa sleeps or waits it out.
+const dayCycle = sunPhaseLen * 6 // == len(sunPhases); 84 turns
+
+// sleepTurns is how far `sleep` advances the clock — one third of a day (≈ 8h IRL),
+// enough to carry the Wawa through the one-phase night into the next morning.
+const sleepTurns = dayCycle / 3 // 28 turns
+
+// phaseIndex is the current sun phase, WRAPPING each dayCycle (dawn returns after night).
+func phaseIndex(dayTurn int) int { return (dayTurn / sunPhaseLen) % len(sunPhases) }
+
+// sunLine is the felt time-of-day, cycling across days. Reset each trial (Respawn).
+func sunLine(dayTurn int) string { return sunPhases[phaseIndex(dayTurn)] }
 
 // isNight reports whether darkness hides the far landmarks (the world beacons). The
 // home memory-beacon is NOT a world beacon and still surfaces — night is when memory
-// is the only guide.
-func isNight(dayTurn int) bool { return dayTurn/sunPhaseLen >= len(sunPhases)-1 }
+// is the only guide. It recurs each day (the clock wraps).
+func isNight(dayTurn int) bool { return phaseIndex(dayTurn) == len(sunPhases)-1 }
 
 // AdvanceTime moves the clock one turn (the sun's arc). The run loop calls it once per
 // turn — EVERY turn, whether or not a world-action committed — so time passes even
@@ -858,6 +871,18 @@ func (wd *World) Apply(actionID string) Outcome {
 	// stays pure (it is also called by the optional auto-journal).
 	wd.snapshotBeacons()
 	switch actionID {
+	case "sleep":
+		// Sleep through the dark: advance the clock ~8h (a third of a day) so the Wawa
+		// wakes past the night into daylight, the far landmarks visible again. A full
+		// rest, too. Offered only at night (the dark is for sleeping).
+		wd.dayTurn += sleepTurns
+		wd.restsSinceProgress = 0
+		wd.energy = MaxEnergy
+		return Outcome{OK: true, Desc: "you sleep through the night. " + sunLine(wd.dayTurn) + " You wake rested. " + wd.energyBand()}
+	case "wait":
+		// Pass a single turn (time ticks via AdvanceTime). The small-step alternative to
+		// sleeping the whole night away.
+		return Outcome{OK: true, Desc: "you wait a while as time passes."}
 	case "rest":
 		gain := restGain - wd.restsSinceProgress*restDecay
 		if gain < minRestGain {
