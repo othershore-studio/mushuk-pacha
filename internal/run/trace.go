@@ -126,6 +126,7 @@ type resolvedConfig struct {
 	KhipuOff   bool   `json:"khipu_off"`
 	AblateAt   int    `json:"ablate_at_trial,omitempty"`
 	Thinking   string `json:"thinking,omitempty"` // "", "on", or "off" — the model's thinking switch for this run
+	Effort     string `json:"effort,omitempty"`   // reasoning_effort level (low/medium/xhigh), for models with graded thinking
 }
 
 // --- raw.jsonl: the model's ACTUAL output, one record per model exchange ---

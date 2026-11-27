@@ -29,7 +29,8 @@ type LlamaCppNative struct {
 	temperature          *float64
 	minP                 *float64
 	seed                 *int  // fixed sampling seed → reproducible generations at a given temperature
-	thinking             *bool // enable_thinking template kwarg: nil = server/model default, else forced on/off
+	thinking             *bool   // enable_thinking template kwarg: nil = server/model default, else forced on/off
+	effort               string  // reasoning_effort template kwarg (e.g. low/medium/xhigh); "" = don't set
 	http                 *http.Client
 	idleTimeout          time.Duration
 	lostInThoughtTimeout time.Duration
@@ -156,6 +157,15 @@ func (l *LlamaCppNative) SetThinking(enable *bool) {
 	l.mu.Unlock()
 }
 
+// SetEffort sets the chat template's `reasoning_effort` kwarg (e.g. "low"/"medium"/"xhigh"
+// for models that expose graded thinking; "" leaves it unset). Interpreted per-model by
+// the template (ignored where unsupported). Safe for concurrent use.
+func (l *LlamaCppNative) SetEffort(level string) {
+	l.mu.Lock()
+	l.effort = level
+	l.mu.Unlock()
+}
+
 // BaseURL returns the backend's current base URL.
 func (l *LlamaCppNative) BaseURL() string {
 	l.mu.RLock()
@@ -228,15 +238,18 @@ func (l *LlamaCppNative) ChatStream(ctx context.Context, req ChatRequest, fn fun
 	}
 	// The active connection's sampling + thinking (nil = leave it to the server/model default).
 	l.mu.RLock()
-	temp, minP, seed, thinking := l.temperature, l.minP, l.seed, l.thinking
+	temp, minP, seed, thinking, effort := l.temperature, l.minP, l.seed, l.thinking, l.effort
 	l.mu.RUnlock()
-	// Merge per-request template kwargs with the connection's thinking switch.
+	// Merge per-request template kwargs with the connection's thinking switch + effort.
 	kwargs := map[string]any{}
 	for k, v := range req.TemplateKwargs {
 		kwargs[k] = v
 	}
 	if thinking != nil {
 		kwargs["enable_thinking"] = *thinking
+	}
+	if effort != "" {
+		kwargs["reasoning_effort"] = effort
 	}
 	if len(kwargs) > 0 {
 		body["chat_template_kwargs"] = kwargs

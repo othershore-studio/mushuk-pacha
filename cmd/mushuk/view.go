@@ -41,8 +41,12 @@ func cmdView(dir string) error {
 				if think == "" {
 					think = "default"
 				}
-				fmt.Printf("model=%s seed=%d temp=%.2f n_ctx=%d  trials=%d max_turns=%d khipu_off=%v think=%s\n\n",
-					c.Model, c.Seed, c.Temp, c.NCtx, c.Trials, c.MaxTurns, c.KhipuOff, think)
+				effort := c.Effort
+				if effort == "" {
+					effort = "unset"
+				}
+				fmt.Printf("model=%s seed=%d temp=%.2f n_ctx=%d  trials=%d max_turns=%d khipu_off=%v think=%s effort=%s\n\n",
+					c.Model, c.Seed, c.Temp, c.NCtx, c.Trials, c.MaxTurns, c.KhipuOff, think, effort)
 			}
 		case "turn":
 			pos := "?"
@@ -134,6 +138,7 @@ type vTrace struct {
 		MaxTurns int     `json:"max_turns"`
 		KhipuOff bool    `json:"khipu_off"`
 		Thinking string  `json:"thinking"`
+		Effort   string  `json:"effort"`
 	} `json:"config"`
 }
 
