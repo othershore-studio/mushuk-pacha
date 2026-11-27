@@ -45,6 +45,7 @@ type Config struct {
 	Quiet        bool          // suppress the live render
 	// Experiment conditions:
 	KhipuOff     bool // A/B: disable memory entirely (no tools, no auto-inject) = context-only
+	NoAutoInject bool // "make read a verb": keep the Khipu + the recall VERBS but stop auto-surfacing memories into the prompt. Memory goes from eager (ambient) to lazy (fetch-on-need). Ships with the lazy-memory system prompt.
 	AblateAtTrial int // wipe the Khipu just before this trial begins (MIT delete-a-note); 0 = never
 	AutoJournal   bool // the engine writes a place-node on each new cell (tests memory-UTILITY without initiative)
 	NoHeading     bool // disable the held-heading tool (run de-sink alone, for attribution)
@@ -193,7 +194,7 @@ func New(be backend.Backend, cfg Config) (*Runner, error) {
 		w.PlaceScarcityRun()
 	}
 	r.buildTools()
-	r.conv = []backend.Message{{Role: backend.RoleSystem, Content: prompt.SystemPrompt}}
+	r.conv = []backend.Message{{Role: backend.RoleSystem, Content: prompt.SystemPromptFor(cfg.NoAutoInject)}}
 	return r, nil
 }
 
@@ -823,26 +824,29 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 		}
 	}
 	recalled := []string{}
-	if !r.cfg.KhipuOff { // auto-inject the closest memories (the engine-cued recall)
-		surfaced := r.k.Surface(r.cue(v), 4, r.rnd)
-		for _, n := range surfaced {
-			txt := n.Description
-			for _, tg := range n.Tags {
-				if tg == "goal" { // keep the goal-framing (what drives engagement) even though the goal now lives in memory
-					txt = "your goal: " + txt
-					break
+	if !r.cfg.KhipuOff {
+		if !r.cfg.NoAutoInject { // auto-inject the closest memories (engine-cued recall) — OFF under "make read a verb": memory is no longer ambient, it must be pulled
+			surfaced := r.k.Surface(r.cue(v), 4, r.rnd)
+			for _, n := range surfaced {
+				txt := n.Description
+				for _, tg := range n.Tags {
+					if tg == "goal" { // keep the goal-framing (what drives engagement) even though the goal now lives in memory
+						txt = "your goal: " + txt
+						break
+					}
 				}
+				v.Memories = append(v.Memories, prompt.Memory{Text: txt})
+				recalled = append(recalled, n.Name)
 			}
-			v.Memories = append(v.Memories, prompt.Memory{Text: txt})
-			recalled = append(recalled, n.Name)
-		}
-		if len(recalled) > 0 {
-			r.k.Touch(r.turn, recalled...) // any surfacing is an access (recency clock)
+			if len(recalled) > 0 {
+				r.k.Touch(r.turn, recalled...) // any surfacing is an access (recency clock)
+			}
 		}
 		// Surface memory as peer options in the menu — the model acts from what the
 		// "You can:" list offers, so memory must be listed like moves are (not just
 		// a hidden tool). These are cognitive (free, intra-turn): choosing one does
-		// not end the turn.
+		// not end the turn. Offered WHENEVER the Khipu is on — under -no-auto-inject
+		// these recall verbs become the ONLY path to memory (that's the point).
 		v.Actions = append(v.Actions,
 			prompt.Action{ID: "remember_here", Label: "remember this place"},
 			prompt.Action{ID: "recall_nearby", Label: "recall the places nearby"},
@@ -1077,7 +1081,7 @@ func (r *Runner) noActionFlag(text string) string {
 
 func (r *Runner) recordStart(ctx context.Context) {
 	cfg := &resolvedConfig{Seed: r.cfg.Seed, Temp: r.cfg.Temp, MaxTurns: r.cfg.MaxTurns, Trials: r.cfg.Trials, ResetEvery: r.cfg.ResetEvery,
-		CogCap: r.cfg.CognitiveCap, KhipuOff: r.cfg.KhipuOff, AblateAt: r.cfg.AblateAtTrial, Thinking: r.cfg.Thinking, Effort: r.cfg.Effort}
+		CogCap: r.cfg.CognitiveCap, KhipuOff: r.cfg.KhipuOff, NoAutoInject: r.cfg.NoAutoInject, AblateAt: r.cfg.AblateAtTrial, Thinking: r.cfg.Thinking, Effort: r.cfg.Effort}
 	if p, err := r.be.Props(ctx); err == nil {
 		cfg.URL, cfg.NCtx = "", p.NCtx
 		cfg.Model = p.ModelAlias

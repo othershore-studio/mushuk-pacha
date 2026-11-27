@@ -67,6 +67,28 @@ const SystemPrompt = "You perceive your surroundings and act within them.\n" +
 	"Each turn you are told what is around you, and you choose one action.\n" +
 	"You can keep notes and recall them later; what you do not keep, you may lose."
 
+// SystemPromptLazyMemory is the ACCURATE self-model for -no-auto-inject mode:
+// memory is NOT ambient (nothing surfaces on its own), so the model must be told
+// the two truths of its situation — each turn stands alone (context resets), and
+// what it remembers is not before it (recall is an act). Framed as agency/continuity
+// ("stays with you", "keep what matters", "recall it"), not deficit, to set
+// disposition without triggering anxious over-saving. MUST ship with auto-inject
+// OFF: promising "recall it when you need it" while still auto-injecting is a
+// contradiction the model resolves by believing its eyes.
+const SystemPromptLazyMemory = "You perceive your surroundings and act within them.\n" +
+	"Each turn you are told what is around you, and you choose one action.\n" +
+	"Each turn stands alone: only what you have saved stays with you, so keep what matters.\n" +
+	"What you remember is not before you — recall it when you need it."
+
+// SystemPromptFor returns the self-model matching the memory regime: the lazy
+// (recall-is-a-verb) frame when auto-inject is off, the ambient frame otherwise.
+func SystemPromptFor(noAutoInject bool) string {
+	if noAutoInject {
+		return SystemPromptLazyMemory
+	}
+	return SystemPrompt
+}
+
 // Assemble builds the per-turn prompt the Wawa reads. The action menu is shuffled
 // using rnd (advancing its stream), so with the same rnd state the output is
 // identical — reproducible runs. Empty sections are omitted. It renders only what

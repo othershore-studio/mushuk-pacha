@@ -247,6 +247,66 @@ func TestRun_SemanticRecallAfterMovingAway(t *testing.T) {
 	}
 }
 
+// "Make read a verb": with -no-auto-inject the SAME remember-then-move script that
+// surfaces in TestRun_SemanticRecallAfterMovingAway must surface NOTHING — memory
+// stops being ambient. But the recall VERBS stay offered (the only path to memory
+// now) and the self-model prompt switches to the lazy frame. The contrast between
+// this test and the one above is the whole mechanism.
+func TestRun_NoAutoInject(t *testing.T) {
+	note := "the far corner by the water holds the tall stone"
+	srv := lcpptest.NewServerScript(
+		toolSSE("1", "remember_here", `{"note":"`+note+`"}`),
+		toolSSE("2", "move", `{"direction":"east"}`),
+		toolSSE("3", "move", `{"direction":"east"}`),
+	)
+	defer srv.Close()
+	be := backend.New(srv.URL, backend.WithHTTPClient(&http.Client{}))
+
+	dir := t.TempDir()
+	r, err := run.New(be, run.Config{Seed: 1, Trials: 1, MaxTurns: 3, WorldTmpl: world.BigIsland, NoAutoInject: true, Dir: dir, Quiet: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+
+	// No memory is ever auto-surfaced, on any turn.
+	for _, ln := range strings.Split(strings.TrimSpace(readFile(t, filepath.Join(dir, "trace.jsonl"))), "\n") {
+		var rec struct {
+			Percept *struct {
+				Prompt   string   `json:"prompt"`
+				Recalled []string `json:"recalled"`
+			} `json:"percept"`
+		}
+		_ = json.Unmarshal([]byte(ln), &rec)
+		if rec.Percept == nil {
+			continue
+		}
+		if strings.Contains(rec.Percept.Prompt, "Comes to mind") {
+			t.Errorf("no-auto-inject must not auto-surface memory into the prompt:\n%s", rec.Percept.Prompt)
+		}
+		if len(rec.Percept.Recalled) > 0 {
+			t.Errorf("no-auto-inject must record no auto-recalled nodes, got %v", rec.Percept.Recalled)
+		}
+	}
+
+	raw := readFile(t, filepath.Join(dir, "raw.jsonl"))
+	// The recall verbs remain the agent's (now sole) path to memory.
+	if !strings.Contains(raw, `"recall"`) {
+		t.Errorf("no-auto-inject must still offer the recall verb:\n%s", raw)
+	}
+	// The self-model prompt matches the lazy regime (recall is an act; context resets).
+	if !strings.Contains(raw, "recall it when you need it") {
+		t.Errorf("no-auto-inject must ship the lazy-memory system prompt")
+	}
+	trace := readFile(t, filepath.Join(dir, "trace.jsonl"))
+	if !strings.Contains(trace, `"no_auto_inject":true`) {
+		t.Errorf("start config should record no_auto_inject:\n%s", trace)
+	}
+}
+
 // A deliberate recall is carried ONE turn forward ("You recently recalled: …"),
 // so its result survives the no-context wipe for the next decision — then clears.
 func TestRun_RecallCarriesOneTurn(t *testing.T) {

@@ -45,8 +45,12 @@ func cmdView(dir string) error {
 				if effort == "" {
 					effort = "unset"
 				}
-				fmt.Printf("model=%s seed=%d temp=%.2f n_ctx=%d  trials=%d max_turns=%d khipu_off=%v think=%s effort=%s\n\n",
-					c.Model, c.Seed, c.Temp, c.NCtx, c.Trials, c.MaxTurns, c.KhipuOff, think, effort)
+				mem := ""
+				if c.NoAutoInject {
+					mem = " mem=lazy(no-auto-inject)"
+				}
+				fmt.Printf("model=%s seed=%d temp=%.2f n_ctx=%d  trials=%d max_turns=%d khipu_off=%v think=%s effort=%s%s\n\n",
+					c.Model, c.Seed, c.Temp, c.NCtx, c.Trials, c.MaxTurns, c.KhipuOff, think, effort, mem)
 			}
 		case "turn":
 			pos := "?"
@@ -136,7 +140,8 @@ type vTrace struct {
 		NCtx     int     `json:"n_ctx"`
 		Trials   int     `json:"trials"`
 		MaxTurns int     `json:"max_turns"`
-		KhipuOff bool    `json:"khipu_off"`
+		KhipuOff     bool    `json:"khipu_off"`
+		NoAutoInject bool    `json:"no_auto_inject"`
 		Thinking string  `json:"thinking"`
 		Effort   string  `json:"effort"`
 	} `json:"config"`

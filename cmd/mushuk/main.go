@@ -180,6 +180,7 @@ func cmdRun(argv []string) error {
 	dir := fs.String("dir", "", "run directory for logs (default runs/<id>)")
 	worldName := fs.String("world", "big", "world: 'big' (beacons, reach the stone), 'quest' (there-and-back: fetch the key, return to the device), or 'island' (tiny)")
 	khipuOff := fs.Bool("khipu-off", false, "A/B control: disable memory entirely (context-only)")
+	noAutoInject := fs.Bool("no-auto-inject", false, "make read a verb: keep the Khipu + recall tools but stop auto-surfacing memory (lazy/fetch-on-need); ships the matching self-model prompt")
 	autoJournal := fs.Bool("auto-journal", false, "engine writes a place-node on each new cell (tests memory USE without initiative)")
 	noHeading := fs.Bool("no-heading", false, "disable the held-heading tool (run de-sink alone)")
 	hygiene := fs.Bool("hygiene", false, "memory hygiene: fade salience between trials + honest (hazy) recall of faded places")
@@ -259,7 +260,7 @@ func cmdRun(argv []string) error {
 	r, err := run.New(be, run.Config{
 		Seed: *seed, MaxTurns: *turns, Trials: *trials, ResetEvery: *reset, CognitiveCap: *cap_,
 		TurnDelay: *delay, Dir: *dir, WorldTmpl: tmpl, Quiet: *quiet,
-		KhipuOff: *khipuOff, AblateAtTrial: *ablateAt, AutoJournal: *autoJournal, KeepContext: *keepContext,
+		KhipuOff: *khipuOff, NoAutoInject: *noAutoInject, AblateAtTrial: *ablateAt, AutoJournal: *autoJournal, KeepContext: *keepContext,
 		NoHeading: *noHeading, Hygiene: *hygiene, Temp: t, Thinking: thinkMode, Effort: *effort, EmergentGoal: *emergentGoal, CommitAs: *commitAs,
 		Backpack: *backpack, BagCap: *bagCap, ClusterItems: *clusterItems, CluePaper: *cluePaper, Scarcity: *scarcity,
 	})
