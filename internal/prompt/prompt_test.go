@@ -174,3 +174,44 @@ func TestNeutrality_NoForbiddenTokens(t *testing.T) {
 		check("Assemble", prompt.Assemble(neutralView(), rng(seed)))
 	}
 }
+
+// The memory regime selects the self-model, and the assertiveness dial grades the
+// lazy prompt (escalating goal-recall scaffolding) without touching the ambient one.
+func TestSystemPromptFor(t *testing.T) {
+	// No assert: ambient vs lazy, keyed on auto-inject.
+	if prompt.SystemPromptFor(false, "") != prompt.SystemPrompt {
+		t.Errorf("ambient regime should return SystemPrompt")
+	}
+	if prompt.SystemPromptFor(true, "") != prompt.SystemPromptLazyMemory {
+		t.Errorf("lazy regime (no assert) should return SystemPromptLazyMemory")
+	}
+	// Assert levels select the graded lazy prompts, and imply the lazy frame even
+	// with auto-inject nominally on (externalizing a recall routine only makes sense
+	// when memory isn't ambient).
+	for _, tc := range []struct {
+		level string
+		want  string
+	}{
+		{"low", prompt.SystemPromptLazyAssertLow},
+		{"med", prompt.SystemPromptLazyAssertMed},
+		{"high", prompt.SystemPromptLazyAssertHigh},
+	} {
+		if prompt.SystemPromptFor(false, tc.level) != tc.want || prompt.SystemPromptFor(true, tc.level) != tc.want {
+			t.Errorf("assert=%q should select its graded prompt in either regime", tc.level)
+		}
+		// Every lazy prompt keeps the shared "each turn stands alone" head; the ambient
+		// one must not (it would contradict auto-inject).
+		if !strings.Contains(tc.want, "Each turn stands alone") {
+			t.Errorf("assert=%q prompt should keep the lazy head", tc.level)
+		}
+	}
+	if strings.Contains(prompt.SystemPrompt, "Each turn stands alone") {
+		t.Errorf("ambient SystemPrompt must not carry the lazy 'stands alone' framing")
+	}
+	// The dial escalates in length: off < low < med < high (more scaffold = more text).
+	off, lo := len(prompt.SystemPromptLazyMemory), len(prompt.SystemPromptLazyAssertLow)
+	me, hi := len(prompt.SystemPromptLazyAssertMed), len(prompt.SystemPromptLazyAssertHigh)
+	if !(off < lo && lo < me && me < hi) {
+		t.Errorf("assert levels should escalate in length: off=%d low=%d med=%d high=%d", off, lo, me, hi)
+	}
+}

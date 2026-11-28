@@ -46,6 +46,7 @@ type Config struct {
 	// Experiment conditions:
 	KhipuOff     bool // A/B: disable memory entirely (no tools, no auto-inject) = context-only
 	NoAutoInject bool // "make read a verb": keep the Khipu + the recall VERBS but stop auto-surfacing memories into the prompt. Memory goes from eager (ambient) to lazy (fetch-on-need). Ships with the lazy-memory system prompt.
+	Assert       string // assertiveness of the lazy self-model prompt: "" | low | med | high — escalating goal-recall scaffolding (the "ruler" for self-direction). Designed to pair with NoAutoInject.
 	AblateAtTrial int // wipe the Khipu just before this trial begins (MIT delete-a-note); 0 = never
 	AutoJournal   bool // the engine writes a place-node on each new cell (tests memory-UTILITY without initiative)
 	NoHeading     bool // disable the held-heading tool (run de-sink alone, for attribution)
@@ -194,7 +195,7 @@ func New(be backend.Backend, cfg Config) (*Runner, error) {
 		w.PlaceScarcityRun()
 	}
 	r.buildTools()
-	r.conv = []backend.Message{{Role: backend.RoleSystem, Content: prompt.SystemPromptFor(cfg.NoAutoInject)}}
+	r.conv = []backend.Message{{Role: backend.RoleSystem, Content: prompt.SystemPromptFor(cfg.NoAutoInject, cfg.Assert)}}
 	return r, nil
 }
 
@@ -1081,7 +1082,7 @@ func (r *Runner) noActionFlag(text string) string {
 
 func (r *Runner) recordStart(ctx context.Context) {
 	cfg := &resolvedConfig{Seed: r.cfg.Seed, Temp: r.cfg.Temp, MaxTurns: r.cfg.MaxTurns, Trials: r.cfg.Trials, ResetEvery: r.cfg.ResetEvery,
-		CogCap: r.cfg.CognitiveCap, KhipuOff: r.cfg.KhipuOff, NoAutoInject: r.cfg.NoAutoInject, AblateAt: r.cfg.AblateAtTrial, Thinking: r.cfg.Thinking, Effort: r.cfg.Effort}
+		CogCap: r.cfg.CognitiveCap, KhipuOff: r.cfg.KhipuOff, NoAutoInject: r.cfg.NoAutoInject, Assert: r.cfg.Assert, AblateAt: r.cfg.AblateAtTrial, Thinking: r.cfg.Thinking, Effort: r.cfg.Effort}
 	if p, err := r.be.Props(ctx); err == nil {
 		cfg.URL, cfg.NCtx = "", p.NCtx
 		cfg.Model = p.ModelAlias

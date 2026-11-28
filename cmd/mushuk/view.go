@@ -49,6 +49,9 @@ func cmdView(dir string) error {
 				if c.NoAutoInject {
 					mem = " mem=lazy(no-auto-inject)"
 				}
+				if c.Assert != "" {
+					mem += " assert=" + c.Assert
+				}
 				fmt.Printf("model=%s seed=%d temp=%.2f n_ctx=%d  trials=%d max_turns=%d khipu_off=%v think=%s effort=%s%s\n\n",
 					c.Model, c.Seed, c.Temp, c.NCtx, c.Trials, c.MaxTurns, c.KhipuOff, think, effort, mem)
 			}
@@ -142,6 +145,7 @@ type vTrace struct {
 		MaxTurns int     `json:"max_turns"`
 		KhipuOff     bool    `json:"khipu_off"`
 		NoAutoInject bool    `json:"no_auto_inject"`
+		Assert       string  `json:"assert"`
 		Thinking string  `json:"thinking"`
 		Effort   string  `json:"effort"`
 	} `json:"config"`

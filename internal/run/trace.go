@@ -125,6 +125,7 @@ type resolvedConfig struct {
 	CogCap     int    `json:"cognitive_cap"`
 	KhipuOff     bool   `json:"khipu_off"`
 	NoAutoInject bool   `json:"no_auto_inject,omitempty"` // "make read a verb": Khipu on but no ambient surfacing
+	Assert       string `json:"assert,omitempty"`         // assertiveness level of the lazy self-model prompt (low|med|high)
 	AblateAt   int    `json:"ablate_at_trial,omitempty"`
 	Thinking   string `json:"thinking,omitempty"` // "", "on", or "off" — the model's thinking switch for this run
 	Effort     string `json:"effort,omitempty"`   // reasoning_effort level (low/medium/xhigh), for models with graded thinking

@@ -184,6 +184,7 @@ func cmdRun(argv []string) error {
 	worldName := fs.String("world", "big", "world: 'big' (beacons, reach the stone), 'quest' (there-and-back: fetch the key, return to the device), or 'island' (tiny)")
 	khipuOff := fs.Bool("khipu-off", false, "A/B control: disable memory entirely (context-only)")
 	noAutoInject := fs.Bool("no-auto-inject", false, "make read a verb: keep the Khipu + recall tools but stop auto-surfacing memory (lazy/fetch-on-need); ships the matching self-model prompt")
+	assert := fs.String("assert", "", "assertiveness of the lazy self-model prompt: low|med|high (escalating goal-recall scaffolding). Designed to pair with -no-auto-inject")
 	autoJournal := fs.Bool("auto-journal", false, "engine writes a place-node on each new cell (tests memory USE without initiative)")
 	noHeading := fs.Bool("no-heading", false, "disable the held-heading tool (run de-sink alone)")
 	hygiene := fs.Bool("hygiene", false, "memory hygiene: fade salience between trials + honest (hazy) recall of faded places")
@@ -255,7 +256,19 @@ func cmdRun(argv []string) error {
 	if effortLabel == "" {
 		effortLabel = "unset"
 	}
-	fmt.Printf("→ %s  (temp %.2f, seed %d, think %s, effort %s)\n", url, t, ms, map[bool]string{true: thinkMode, false: "default"}[thinkMode != ""], effortLabel)
+	switch *assert {
+	case "", "low", "med", "high":
+	default:
+		return fmt.Errorf("-assert must be low, med, or high (got %q)", *assert)
+	}
+	if *assert != "" && !*noAutoInject {
+		fmt.Fprintln(os.Stderr, "mushuk: note: -assert is designed to pair with -no-auto-inject (the assertive prompt tells the model to recall what auto-inject would otherwise push)")
+	}
+	assertLabel := *assert
+	if assertLabel == "" {
+		assertLabel = "off"
+	}
+	fmt.Printf("→ %s  (temp %.2f, seed %d, think %s, effort %s, assert %s)\n", url, t, ms, map[bool]string{true: thinkMode, false: "default"}[thinkMode != ""], effortLabel, assertLabel)
 	if _, err := be.Props(ctx); err != nil {
 		return fmt.Errorf("cannot reach the model at %s (set MUSHUK_URL): %w", url, err)
 	}
@@ -263,7 +276,7 @@ func cmdRun(argv []string) error {
 	r, err := run.New(be, run.Config{
 		Seed: *seed, MaxTurns: *turns, Trials: *trials, ResetEvery: *reset, CognitiveCap: *cap_,
 		TurnDelay: *delay, Dir: *dir, WorldTmpl: tmpl, Quiet: *quiet,
-		KhipuOff: *khipuOff, NoAutoInject: *noAutoInject, AblateAtTrial: *ablateAt, AutoJournal: *autoJournal, KeepContext: *keepContext,
+		KhipuOff: *khipuOff, NoAutoInject: *noAutoInject, Assert: *assert, AblateAtTrial: *ablateAt, AutoJournal: *autoJournal, KeepContext: *keepContext,
 		NoHeading: *noHeading, Hygiene: *hygiene, Temp: t, Thinking: thinkMode, Effort: *effort, EmergentGoal: *emergentGoal, CommitAs: *commitAs,
 		Backpack: *backpack, BagCap: *bagCap, ClusterItems: *clusterItems, CluePaper: *cluePaper, Scarcity: *scarcity,
 	})
