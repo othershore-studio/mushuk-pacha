@@ -48,6 +48,8 @@ func main() {
 			os.Exit(2)
 		}
 		err = cmdView(os.Args[2])
+	case "watch":
+		err = cmdWatch(os.Args[2:])
 	case "-h", "--help", "help":
 		usage()
 		return
@@ -70,6 +72,7 @@ usage:
   mushuk toolcheck   de-risk: confirm the model returns a parseable tool_call
   mushuk run [flags] run the world loop (the Wawa explores); 'run -h' for flags
   mushuk view <dir>  render a run directory (trace/raw/khipu) as a readable digest
+  mushuk watch <dir> Inti — follow a run live (god's-eye map, thought, memory); replays finished runs too
 
 environment:
   MUSHUK_URL    inference endpoint (default http://localhost:8080)
