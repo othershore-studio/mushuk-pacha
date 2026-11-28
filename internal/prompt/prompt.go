@@ -89,15 +89,15 @@ const SystemPromptLazyMemory = lazyHead +
 // of its self-direction deficit — a ruler, not a universal crank (cranking everyone to
 // high is teaching to the test, and over-assertiveness risks a recall doom-loop).
 const (
-	// low: a nudge to orient before acting.
+	// low: a nudge to orient before acting. ("goal" matches the `goal` node + set_goal.)
 	SystemPromptLazyAssertLow = lazyHead +
-		"What you remember is not before you. Before you choose, bring to mind what you are doing."
-	// med: the routine spelled out — recall task + heading, then act.
+		"What you remember is not before you. Before you choose, bring your goal to mind."
+	// med: the routine spelled out — recall goal + heading, then act.
 	SystemPromptLazyAssertMed = lazyHead +
-		"What you remember is not before you. Each turn, first recall what you are doing and where you were headed, then act toward it."
-	// high: the routine made an explicit, task-framed procedure.
+		"What you remember is not before you. Each turn, first recall your goal and where you were headed, then act toward it."
+	// high: the routine made an explicit procedure, in the system's own noun ("goal").
 	SystemPromptLazyAssertHigh = lazyHead +
-		"What you remember is not before you. You are partway through a task. Each turn: first recall the task and your plan, then choose the one action that advances it."
+		"What you remember is not before you. You are in the middle of a goal. Each turn: first recall your goal and your plan, then choose the one action that advances it."
 )
 
 // SystemPromptFor returns the self-model matching the memory regime. An assert level

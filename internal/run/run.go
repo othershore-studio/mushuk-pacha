@@ -488,14 +488,14 @@ func (r *Runner) buildTools() {
 		},
 	}
 	r.specs["recall_nearby"] = toolSpec{
-		def: backend.ToolDef{Name: "recall_nearby", Description: "Recall what you know about the places next to you.", Parameters: emptyObj},
+		def: backend.ToolDef{Name: "recall_nearby", Description: "Recall PLACES next to you that you have been before — only places you chose to remember, not facts or goals. Takes no input.", Parameters: emptyObj},
 		run: func(turn int, _ json.RawMessage) (string, string) { res := r.recallNearby(turn); r.recalled = res; return res, "" },
 	}
 	// recall — deliberate recall by a word/tag, from ANYWHERE (not only adjacent):
 	// the semantic counterpart to recall_nearby's spatial lookup.
 	r.specs["recall"] = toolSpec{
-		def: backend.ToolDef{Name: "recall", Description: "Recall what you remember about something — give a word or tag.",
-			Parameters: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string","description":"a word or tag to recall by"}},"required":["query"]}`)},
+		def: backend.ToolDef{Name: "recall", Description: "Recall FACTS, GOALS, or things you were told — anything you have stored, not just places. Give 'query': a word or phrase for what you want (a thing, a place, or what you are trying to do).",
+			Parameters: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string","description":"what to look for: a word or phrase naming the thing, place, or goal you want to remember"}},"required":["query"]}`)},
 		run: func(turn int, args json.RawMessage) (string, string) {
 			var a struct{ Query string }
 			if err := json.Unmarshal(args, &a); err != nil || strings.TrimSpace(a.Query) == "" {
