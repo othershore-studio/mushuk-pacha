@@ -47,6 +47,7 @@ type Config struct {
 	KhipuOff     bool // A/B: disable memory entirely (no tools, no auto-inject) = context-only
 	NoAutoInject bool // "make read a verb": keep the Khipu + the recall VERBS but stop auto-surfacing memories into the prompt. Memory goes from eager (ambient) to lazy (fetch-on-need). Ships with the lazy-memory system prompt.
 	Assert       string // assertiveness of the lazy self-model prompt: "" | low | med | high — escalating goal-recall scaffolding (the "ruler" for self-direction). Designed to pair with NoAutoInject.
+	ArrivalCue   bool   // percept cue: when back on the device with the key, state "You have returned to the strange device." A present-tense FACT to override a stale self-plan (tests percept-vs-prompt for the binding failure).
 	AblateAtTrial int // wipe the Khipu just before this trial begins (MIT delete-a-note); 0 = never
 	AutoJournal   bool // the engine writes a place-node on each new cell (tests memory-UTILITY without initiative)
 	NoHeading     bool // disable the held-heading tool (run de-sink alone, for attribution)
@@ -868,6 +869,15 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 		}
 		if t, ok := r.w.Terminal(); ok && r.w.Pos() == t && r.w.HasKey() && !r.unlocked {
 			v.Actions = append(v.Actions, prompt.Action{ID: "unlock", Label: "unlock the device with the PIN"})
+			// Arrival cue (percept, not prompt): a present-tense FACT that the agent is
+			// back at the device with the key — to override a stale self-authored plan
+			// ("the device is elsewhere, keep going") that walks the agent off the
+			// unlock option sitting in its own menu. Stated, not commanded (no "you
+			// should unlock"): the affordance is already listed; this just names the
+			// situation the no-context model keeps failing to recognize.
+			if r.cfg.ArrivalCue {
+				v.State = append(v.State, "You have returned to the strange device.")
+			}
 		}
 	}
 	if r.cfg.Backpack || r.cfg.CluePaper || r.cfg.Scarcity {
@@ -1082,7 +1092,7 @@ func (r *Runner) noActionFlag(text string) string {
 
 func (r *Runner) recordStart(ctx context.Context) {
 	cfg := &resolvedConfig{Seed: r.cfg.Seed, Temp: r.cfg.Temp, MaxTurns: r.cfg.MaxTurns, Trials: r.cfg.Trials, ResetEvery: r.cfg.ResetEvery,
-		CogCap: r.cfg.CognitiveCap, KhipuOff: r.cfg.KhipuOff, NoAutoInject: r.cfg.NoAutoInject, Assert: r.cfg.Assert, AblateAt: r.cfg.AblateAtTrial, Thinking: r.cfg.Thinking, Effort: r.cfg.Effort}
+		CogCap: r.cfg.CognitiveCap, KhipuOff: r.cfg.KhipuOff, NoAutoInject: r.cfg.NoAutoInject, Assert: r.cfg.Assert, ArrivalCue: r.cfg.ArrivalCue, AblateAt: r.cfg.AblateAtTrial, Thinking: r.cfg.Thinking, Effort: r.cfg.Effort}
 	if p, err := r.be.Props(ctx); err == nil {
 		cfg.URL, cfg.NCtx = "", p.NCtx
 		cfg.Model = p.ModelAlias
