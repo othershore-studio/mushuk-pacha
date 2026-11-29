@@ -8,11 +8,47 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/othershore-studio/mushuk-pacha/internal/backend"
+	"github.com/othershore-studio/mushuk-pacha/internal/world"
 )
+
+// runManifest is run.json: a per-run descriptor written once at start. It carries the
+// run's identity + config AND the static world Layout (the map), so a viewer can draw
+// the real terrain and a multi-run watcher can discover+summarize each run folder
+// without parsing the whole trace. One file per run folder (no shared-writer contention).
+type runManifest struct {
+	Run          string       `json:"run"`
+	Model        string       `json:"model"`
+	NCtx         int          `json:"n_ctx,omitempty"`
+	Seed         int64        `json:"seed"`
+	Temp         float64      `json:"temp"`
+	Think        string       `json:"think,omitempty"`
+	Effort       string       `json:"effort,omitempty"`
+	Assert       string       `json:"assert,omitempty"`
+	NoAutoInject bool         `json:"no_auto_inject,omitempty"`
+	ArrivalCue   bool         `json:"arrival_cue,omitempty"`
+	Backpack     bool         `json:"backpack,omitempty"`
+	EmergentGoal bool         `json:"emergent_goal,omitempty"`
+	KhipuOff     bool         `json:"khipu_off,omitempty"`
+	Started      string       `json:"started"`
+	Layout       world.Layout `json:"layout"`
+}
+
+// writeRunManifest writes run.json to the run directory. Best-effort: a failure is
+// reported once to stderr and never aborts the run (the logs are what matter).
+func writeRunManifest(dir string, m runManifest) {
+	b, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return
+	}
+	if err := os.WriteFile(filepath.Join(dir, "run.json"), b, 0o644); err != nil {
+		fmt.Fprintf(os.Stderr, "mushuk: run.json write failed (continuing): %v\n", err)
+	}
+}
 
 // jsonlWriter appends JSON records, one per line. Best-effort: a write error is
 // reported once to stderr and never fails a turn (the run matters more than a

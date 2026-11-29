@@ -72,9 +72,17 @@
   let ready = 0;
   base.src = '/assets/base.png'; chars.src = '/assets/chars.png';
   base.onload = chars.onload = () => { if (++ready === 2 && last) draw(last); };
-  const T = { grass:[5,0], dirt:[6,0] };   // ground tiles (terrain map fills the rest later)
+  const T = { grass:[5,0], dirt:[6,0] };   // ground + trail tiles
   const WAWA = [0,0];                       // the character sprite
   function tile(sheet,c,r,dx,dy,cell){ ctx.drawImage(sheet, c*17, r*17, 16, 16, dx, dy, cell, cell); }
+
+  // run.json layout: rune -> [col,row] on the base sheet. Unmapped runes (device/goal/
+  // food/spider) render as grass and get drawn markers. Fetched once on load.
+  const TILE = { '~':[0,0], '.':[5,0], 'T':[13,9], 'M':[8,13], 'o':[7,0], '^':[8,13] };
+  let layout = null;
+  fetch('/run.json').then(r => r.ok ? r.json() : null).then(j => {
+    if (j && j.layout){ layout = j.layout; bounds = {w:layout.w, h:layout.h}; if (last) draw(last); }
+  }).catch(()=>{});
 
   function note(f){                      // expand the known grid to fit everything seen
     const pts = [f.pos].concat(f.path||[]);
@@ -91,17 +99,25 @@
     const spr = ready === 2;
     ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = css('--water'); ctx.fillRect(0,0,W,H);
-    // ground: grass everywhere for now (the real terrain map arrives next increment)
+    // terrain from the run's layout (all-grass fallback until run.json loads)
     for (let y=0;y<bounds.h;y++) for (let x=0;x<bounds.w;x++){
-      if (spr) tile(base, T.grass[0], T.grass[1], ox+x*cell, oy+y*cell, cell);
-      else { ctx.fillStyle=css('--ground'); ctx.fillRect(ox+x*cell+1, oy+y*cell+1, cell-2, cell-2); }
+      let t = T.grass, rune = '.';
+      if (layout && layout.rows[y]) { rune = layout.rows[y][x] || '.'; t = TILE[rune] || T.grass; }
+      if (spr) tile(base, t[0], t[1], ox+x*cell, oy+y*cell, cell);
+      else { ctx.fillStyle = rune==='~' ? css('--water') : css('--ground'); ctx.fillRect(ox+x*cell+1, oy+y*cell+1, cell-2, cell-2); }
     }
     // trail: a worn dirt path over the visited ground-truth cells
     for (const p of (f.path||[])){
       if (spr) tile(base, T.dirt[0], T.dirt[1], ox+p[0]*cell, oy+p[1]*cell, cell);
       else { ctx.fillStyle=css('--trail'); ctx.fillRect(ox+p[0]*cell+1, oy+p[1]*cell+1, cell-2, cell-2); }
     }
-    // target / device marker (a drawn diamond — the real object tile comes with terrain)
+    // device (quest terminal) — a drawn marker on its layout cell
+    if (layout && layout.terminal){
+      const bx=ox+layout.terminal[0]*cell, by=oy+layout.terminal[1]*cell;
+      ctx.fillStyle='#9aa4b2'; ctx.fillRect(bx+cell*0.22, by+cell*0.20, cell*0.56, cell*0.62);
+      ctx.fillStyle='#58a6ff'; ctx.fillRect(bx+cell*0.30, by+cell*0.28, cell*0.40, cell*0.20);
+    }
+    // goal / key-site marker (a drawn diamond)
     if (f.hasTarget){
       const tx=ox+f.target[0]*cell, ty=oy+f.target[1]*cell;
       ctx.fillStyle=css('--target');

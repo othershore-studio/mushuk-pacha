@@ -221,6 +221,9 @@ func watchHTTP(dir, addr string, poll time.Duration) error {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(intiHTML)
 	})
+	mux.HandleFunc("/run.json", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, filepath.Join(dir, "run.json")) // 404 if the run predates run.json
+	})
 	mux.HandleFunc("/assets/base.png", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/png")
 		w.Write(baseSheet)

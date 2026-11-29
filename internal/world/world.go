@@ -584,6 +584,69 @@ func (wd *World) snapshotBeacons() {
 
 func (wd *World) inBounds(x, y int) bool { return x >= 0 && x < wd.w && y >= 0 && y < wd.h }
 
+// code is the ASCII authoring rune for a tile (the inverse of fromChar), used to
+// serialize the layout compactly. Ground and anything unmapped render as '.'.
+func (t Tile) code() byte {
+	switch t {
+	case Water:
+		return '~'
+	case Hill:
+		return '^'
+	case Spire:
+		return 'A'
+	case Stone:
+		return 'o'
+	case Food:
+		return 'f'
+	case Clue:
+		return 'c'
+	case Spider:
+		return 'S'
+	case Mountain:
+		return 'M'
+	case Tree:
+		return 'T'
+	case Terminal:
+		return 'D'
+	default:
+		return '.' // Ground
+	}
+}
+
+// Layout is a serializable snapshot of the STATIC world: the tile grid (row-major,
+// each row a string of ASCII tile codes — see Tile.code) plus the key feature cells.
+// It is what a viewer needs to draw the real terrain, and the map carried in a run's
+// manifest. It does not change during a run (consumed food etc. are per-trial state,
+// not layout), so one snapshot at start suffices.
+type Layout struct {
+	W        int      `json:"w"`
+	H        int      `json:"h"`
+	Rows     []string `json:"rows"`
+	Terminal *[2]int  `json:"terminal,omitempty"` // the device cell (quest worlds)
+	Target   *[2]int  `json:"target,omitempty"`   // the goal/key cell (observer-only)
+}
+
+// Layout returns the static-world snapshot (grid + feature cells) for viewers and the
+// run manifest.
+func (wd *World) Layout() Layout {
+	rows := make([]string, wd.h)
+	for y := 0; y < wd.h; y++ {
+		b := make([]byte, wd.w)
+		for x := 0; x < wd.w; x++ {
+			b[x] = wd.tiles[y][x].code()
+		}
+		rows[y] = string(b)
+	}
+	lay := Layout{W: wd.w, H: wd.h, Rows: rows}
+	if p, ok := wd.Terminal(); ok {
+		lay.Terminal = &[2]int{p.X, p.Y}
+	}
+	if p, ok := wd.Target(); ok {
+		lay.Target = &[2]int{p.X, p.Y}
+	}
+	return lay
+}
+
 func (wd *World) tileAt(p Point) Tile { return wd.tiles[p.Y][p.X] }
 
 // Pos reports the Wawa's current cell (for the trace's engine ground-truth).

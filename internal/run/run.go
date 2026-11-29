@@ -1101,6 +1101,13 @@ func (r *Runner) recordStart(ctx context.Context) {
 		}
 	}
 	r.trace.write(traceRecord{Run: r.cfg.RunID, Seed: r.cfg.Seed, Turn: 0, Event: "start", T: nowRFC3339(), Config: cfg, World: r.worldState()})
+	writeRunManifest(r.cfg.Dir, runManifest{
+		Run: r.cfg.RunID, Model: cfg.Model, NCtx: cfg.NCtx, Seed: r.cfg.Seed, Temp: r.cfg.Temp,
+		Think: r.cfg.Thinking, Effort: r.cfg.Effort, Assert: r.cfg.Assert,
+		NoAutoInject: r.cfg.NoAutoInject, ArrivalCue: r.cfg.ArrivalCue, Backpack: r.cfg.Backpack,
+		EmergentGoal: r.cfg.EmergentGoal, KhipuOff: r.cfg.KhipuOff,
+		Started: nowRFC3339(), Layout: r.w.Layout(),
+	})
 }
 
 func (r *Runner) recordRaw(exchange int, res turn.Result, err error) {
