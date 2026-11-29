@@ -125,6 +125,7 @@ type worldState struct {
 	AtTarget bool    `json:"at_target"`
 	Energy   int     `json:"energy"`
 	HasKey   bool    `json:"has_key,omitempty"` // quest: the Wawa is carrying the key (return leg in progress)
+	Mission  string  `json:"mission,omitempty"` // the active mission's ID (the MissionLog's current objective)
 }
 
 type perceptState struct {

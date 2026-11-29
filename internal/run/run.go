@@ -122,6 +122,7 @@ type Runner struct {
 	stuckDir    string // the direction it keeps failing to go
 	stuckStreak int    // consecutive turns stuck trying stuckDir
 	// EmergentGoal probe state:
+	missions        *MissionLog // the quest log (attention layer): current objective + its target. Drives the goal-linked bearing; the base for the multi-device world.
 	terminalChecked bool   // the agent has examined the device (unlocks the commit action)
 	commitName      string // the commit action's tool name for this run (varies with CommitAs)
 	commitLabel     string // the commit action's menu label for this run
@@ -166,9 +167,10 @@ func New(be backend.Backend, cfg Config) (*Runner, error) {
 	}
 	r := &Runner{
 		cfg: cfg, be: be, w: w, k: khipu.New(),
-		rnd:   rand.New(rand.NewSource(cfg.Seed)),
-		specs: map[string]toolSpec{},
-		trace: tr, raw: rw, out: os.Stdout,
+		rnd:      rand.New(rand.NewSource(cfg.Seed)),
+		specs:    map[string]toolSpec{},
+		missions: NewMissionLog(),
+		trace:    tr, raw: rw, out: os.Stdout,
 	}
 	// Per-run unlock PIN — seeded (reproducible) but derived off a separate stream so it
 	// does not disturb the menu-shuffle RNG. Arbitrary 4 digits: it cannot be inferred
@@ -296,6 +298,12 @@ func (r *Runner) buildTools() {
 					return "there is no device here", "nothing_here"
 				}
 				r.terminalChecked = true
+				// Discover the fetch-key mission (the first goal is free → auto-active). The
+				// MissionLog is the engine's objective model; it runs parallel to the agent's
+				// own set_goal for now (behavior-preserving), and drives the goal-linked bearing.
+				if t, ok := r.w.Target(); ok {
+					r.missions.Add(&Mission{ID: "fetch-key", Desc: "fetch the key at the foot of the great mountain", Target: [2]int{t.X, t.Y}, HasTarget: true})
+				}
 				// AUTO-ENCODING ("can't unsee"): using the device IS recording its message —
 				// perception encodes involuntarily, so the instruction + the PIN survive the
 				// no-context wipe. The PIN is the non-injectable token: stated once here, needed
@@ -408,6 +416,12 @@ func (r *Runner) buildTools() {
 					// still revise it further with the commit action.
 					if r.cfg.EmergentGoal && !r.cfg.KhipuOff {
 						r.k.Remember(turn, "goal", "Have the key — return to the device and unlock with the PIN.", []string{"goal"})
+					}
+					// Mission transition (engine-side, runs even under -khipu-off): fetch-key is
+					// complete → activate the return-unlock mission, targeting the device.
+					r.missions.Complete("fetch-key")
+					if t, ok := r.w.Terminal(); ok {
+						r.missions.Add(&Mission{ID: "return-unlock", Desc: "return to the device and unlock with the PIN", Target: [2]int{t.X, t.Y}, HasTarget: true, PIN: r.pin})
 					}
 					// NOTE: the held-heading flip is NOT done here — the agent often calls
 					// set_heading in this same pickup turn (after pick_up), which would clobber
@@ -1074,6 +1088,9 @@ func (r *Runner) worldState() *worldState {
 	ws := &worldState{Pos: [2]int{p.X, p.Y}, AtTarget: r.w.AtTarget(), Energy: r.w.Energy(), HasKey: r.w.HasKey()}
 	if t, ok := r.w.Target(); ok {
 		ws.Target = &[2]int{t.X, t.Y}
+	}
+	if m := r.missions.Active(); m != nil {
+		ws.Mission = m.ID
 	}
 	return ws
 }
