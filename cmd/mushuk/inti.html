@@ -1,0 +1,150 @@
+<!doctype html>
+<!--
+  This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0.
+  Inti — the god's-eye viewer for a Mushuk Pacha run. It subscribes to /events (SSE),
+  which replays a run's frames from the start and then streams live. Colored tiles for
+  now; a Kenney CC0 sprite sheet swaps in next. Read-only: it only reflects the logs.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inti</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --edge:#30363d; --ink:#c9d1d9; --dim:#8b949e;
+    --sun:#f5b301; --water:#13293d; --ground:#243b2e; --trail:#3b5641;
+    --key:#f5b301; --target:#e85d75; --write:#3fb950; --read:#58a6ff; --surface:#6e7681;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  header{display:flex;align-items:center;gap:14px;padding:10px 16px;border-bottom:1px solid var(--edge);flex-wrap:wrap}
+  header .sun{color:var(--sun);font-size:18px;font-weight:700}
+  header .chip{background:var(--panel);border:1px solid var(--edge);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--dim)}
+  header .chip b{color:var(--ink);font-weight:600}
+  header .key{color:var(--key)} header .tgt{color:var(--target)}
+  .hp{display:inline-block;width:90px;height:8px;background:#21262d;border-radius:4px;overflow:hidden;vertical-align:middle}
+  .hp>i{display:block;height:100%;background:linear-gradient(90deg,#3fb950,#f5b301)}
+  main{display:grid;grid-template-columns:minmax(320px,1fr) minmax(280px,380px);gap:16px;padding:16px;align-items:start}
+  @media(max-width:760px){main{grid-template-columns:1fr}}
+  #map{width:100%;background:var(--water);border:1px solid var(--edge);border-radius:8px;image-rendering:pixelated}
+  .side{display:flex;flex-direction:column;gap:12px}
+  .box{background:var(--panel);border:1px solid var(--edge);border-radius:8px;padding:10px 12px}
+  .box h3{margin:0 0 6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);font-weight:600}
+  #thought{min-height:2.6em;color:var(--ink)}
+  #acts span{display:inline-block;background:#21262d;border:1px solid var(--edge);border-radius:6px;padding:1px 7px;margin:2px 3px 0 0;font-size:12px}
+  #mem div{font-size:12px;margin:2px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #mem .write b{color:var(--write)} #mem .read b{color:var(--read)} #mem .surface b{color:var(--surface)}
+  #mem b{font-weight:600;margin-right:6px}
+  .status{font-size:12px;color:var(--dim);padding:6px 16px;border-top:1px solid var(--edge)}
+  .status.ended{color:var(--sun)}
+</style>
+</head>
+<body>
+<header>
+  <span class="sun">&#9737; Inti</span>
+  <span class="chip" id="model">model <b>&mdash;</b></span>
+  <span class="chip" id="seed">seed <b>&mdash;</b></span>
+  <span class="chip" id="turn">turn <b>0</b></span>
+  <span class="chip">energy <span class="hp"><i id="hp" style="width:100%"></i></span> <b id="ev">&mdash;</b></span>
+  <span class="chip key" id="key" style="display:none">&#128273; key</span>
+  <span class="chip tgt" id="attgt" style="display:none">&#9873; at device</span>
+</header>
+<main>
+  <canvas id="map" width="640" height="420"></canvas>
+  <div class="side">
+    <div class="box"><h3>Thought</h3><div id="thought">&mdash;</div></div>
+    <div class="box"><h3>This turn</h3><div id="acts"></div></div>
+    <div class="box"><h3>Memory</h3><div id="mem"></div></div>
+  </div>
+</main>
+<div class="status" id="status">connecting&hellip;</div>
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  const cv = $('map'), ctx = cv.getContext('2d');
+  let bounds = {w:14, h:8};              // grows as frames reveal the world
+  const queue = [];                      // frames waiting to play
+  let last = null;                       // last rendered frame (held between plays)
+
+  // Kenney sprite sheets — 16px tiles, 1px margin (17px stride). [col,row] on the sheet.
+  const base = new Image(), chars = new Image();
+  let ready = 0;
+  base.src = '/assets/base.png'; chars.src = '/assets/chars.png';
+  base.onload = chars.onload = () => { if (++ready === 2 && last) draw(last); };
+  const T = { grass:[5,0], dirt:[6,0] };   // ground tiles (terrain map fills the rest later)
+  const WAWA = [0,0];                       // the character sprite
+  function tile(sheet,c,r,dx,dy,cell){ ctx.drawImage(sheet, c*17, r*17, 16, 16, dx, dy, cell, cell); }
+
+  function note(f){                      // expand the known grid to fit everything seen
+    const pts = [f.pos].concat(f.path||[]);
+    if (f.hasTarget) pts.push(f.target);
+    for (const p of pts){ bounds.w = Math.max(bounds.w, p[0]+1); bounds.h = Math.max(bounds.h, p[1]+1); }
+  }
+
+  function css(v){ return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+
+  function draw(f){
+    const W = cv.width, H = cv.height;
+    const cell = Math.max(8, Math.floor(Math.min(W/bounds.w, H/bounds.h)));
+    const ox = Math.floor((W - cell*bounds.w)/2), oy = Math.floor((H - cell*bounds.h)/2);
+    const spr = ready === 2;
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = css('--water'); ctx.fillRect(0,0,W,H);
+    // ground: grass everywhere for now (the real terrain map arrives next increment)
+    for (let y=0;y<bounds.h;y++) for (let x=0;x<bounds.w;x++){
+      if (spr) tile(base, T.grass[0], T.grass[1], ox+x*cell, oy+y*cell, cell);
+      else { ctx.fillStyle=css('--ground'); ctx.fillRect(ox+x*cell+1, oy+y*cell+1, cell-2, cell-2); }
+    }
+    // trail: a worn dirt path over the visited ground-truth cells
+    for (const p of (f.path||[])){
+      if (spr) tile(base, T.dirt[0], T.dirt[1], ox+p[0]*cell, oy+p[1]*cell, cell);
+      else { ctx.fillStyle=css('--trail'); ctx.fillRect(ox+p[0]*cell+1, oy+p[1]*cell+1, cell-2, cell-2); }
+    }
+    // target / device marker (a drawn diamond — the real object tile comes with terrain)
+    if (f.hasTarget){
+      const tx=ox+f.target[0]*cell, ty=oy+f.target[1]*cell;
+      ctx.fillStyle=css('--target');
+      ctx.beginPath();
+      ctx.moveTo(tx+cell/2, ty+cell*0.16); ctx.lineTo(tx+cell*0.84, ty+cell/2);
+      ctx.lineTo(tx+cell/2, ty+cell*0.84); ctx.lineTo(tx+cell*0.16, ty+cell/2);
+      ctx.closePath(); ctx.fill();
+    }
+    // the Wawa (character sprite), with a sun-gold ring when carrying the key
+    const dx=ox+f.pos[0]*cell, dy=oy+f.pos[1]*cell;
+    if (f.hasKey){ ctx.beginPath(); ctx.arc(dx+cell/2, dy+cell/2, cell*0.46, 0, 7); ctx.strokeStyle=css('--key'); ctx.lineWidth=2; ctx.stroke(); }
+    if (spr) tile(chars, WAWA[0], WAWA[1], dx, dy, cell);
+    else { ctx.beginPath(); ctx.arc(dx+cell/2, dy+cell/2, Math.max(3,cell*0.32), 0, 7); ctx.fillStyle=css('--sun'); ctx.fill(); }
+  }
+
+  function panels(f){
+    if (f.model) $('model').innerHTML = 'model <b>'+f.model+'</b>';
+    if (f.seed!=null) $('seed').innerHTML = 'seed <b>'+f.seed+'</b>';
+    $('turn').innerHTML = 'turn <b>'+f.turn+'</b>';
+    $('ev').textContent = f.energy;
+    $('hp').style.width = Math.max(0, Math.min(100, f.energy*100/30))+'%';
+    $('key').style.display = f.hasKey ? '' : 'none';
+    $('attgt').style.display = f.atTarget ? '' : 'none';
+    $('thought').textContent = f.thought || '—';
+    $('acts').innerHTML = (f.acts||[]).map(t=>'<span>'+t+'</span>').join('') || '<span style="color:var(--dim)">(none)</span>';
+    const mem = (f.mem||[]).map(m=>'<div class="'+m.Kind+'"><b>'+m.Kind+'</b>'+(m.Tool||'')+(m.Detail?' — '+m.Detail:'')+'</div>').join('');
+    $('mem').innerHTML = mem || '<div style="color:var(--dim)">—</div>';
+  }
+
+  // Playback: frames arrive in a burst (history) then live. Play them at a watchable
+  // cadence; if we fall behind a live run the queue just drains faster.
+  setInterval(()=>{
+    if (!queue.length) return;
+    const f = queue.shift();
+    if (f.ended){ const s=$('status'); s.textContent='— end: '+(f.endNote||'done')+' —'; s.className='status ended'; return; }
+    last = f; note(f); draw(f); panels(f);
+    $('status').textContent = queue.length ? ('playing… ('+queue.length+' buffered)') : 'live';
+  }, 180);
+
+  const es = new EventSource('/events');
+  es.onmessage = e => { try { queue.push(JSON.parse(e.data)); } catch(_){} };
+  es.onerror = () => { $('status').textContent = 'disconnected (run ended or server stopped)'; };
+})();
+</script>
+</body>
+</html>
