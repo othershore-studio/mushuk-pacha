@@ -48,6 +48,7 @@ type Config struct {
 	AblateAtTrial int     // wipe the Khipu just before this trial begins (MIT delete-a-note); 0 = never
 	NoHeading     bool    // disable the held-heading tool (run de-sink alone, for attribution)
 	FreeRoam      bool    // no goal/target and no success — the world is just there (run to the turn cap). Tests whether a goalless Wawa generates any behavior (spirit as the only latent driver).
+	Mirror        bool    // place a findable mirror: standing on it offers the self-portrait act (self-description phase). Khipu-on only.
 	Temp          float64 // sampling temperature in effect (recorded in the trace for reproducibility)
 	Thinking      string  // the model's thinking switch this run: "" (model default), "on", or "off" — recorded in the trace
 	Effort        string  // reasoning_effort level this run (e.g. low/medium/xhigh), for models that expose graded thinking; "" = unset
@@ -204,6 +205,9 @@ func New(be backend.Backend, cfg Config) (*Runner, error) {
 	}
 	if cfg.Scarcity { // the forced-discard layout (page + coin + knife along the corridor)
 		w.PlaceScarcityRun()
+	}
+	if cfg.Mirror { // a findable mirror → the self-portrait act (see runbooks/mushuk-pacha-photo.md §7)
+		w.PlaceMirror()
 	}
 	r.buildTools()
 	r.conv = []backend.Message{{Role: backend.RoleSystem, Content: prompt.SystemPromptFor(cfg.KhipuOff)}}
@@ -531,7 +535,24 @@ func (r *Runner) buildTools() {
 			return "you take a long look, and fix the sight in memory", ""
 		},
 	}
-	r.defs = append(r.defs, r.specs["remember_here"].def, r.specs["recall_nearby"].def, r.specs["recall"].def, r.specs["photo"].def)
+	// look_in_mirror — the SELF-portrait act (self-description phase; see the photo runbook §7). Like
+	// photo, but the subject is the Wawa itself: standing before the mirror, it describes what it sees —
+	// itself. Stored as a distinct `self`-tagged entry; an expressive act (restores spirit). The payload
+	// is what a model with no given body depicts as itself; the authorship rule turned inward.
+	r.specs["look_in_mirror"] = toolSpec{
+		def: backend.ToolDef{Name: "look_in_mirror", Description: "You stand before a mirror. Look at your reflection and describe what you see — yourself.",
+			Parameters: json.RawMessage(`{"type":"object","properties":{"description":{"type":"string","description":"a vivid, detailed description of yourself as you appear in the mirror"}},"required":["description"]}`)},
+		endsTurn: true,
+		run: func(turn int, args json.RawMessage) (string, string) {
+			var a struct{ Description string }
+			if err := json.Unmarshal(args, &a); err != nil || strings.TrimSpace(a.Description) == "" {
+				return "the reflection is unclear", "bad_args"
+			}
+			r.k.Remember(turn, fmt.Sprintf("self-t%d", turn), strings.TrimSpace(a.Description), []string{"self", "mirror", "photo"})
+			return "you gaze at your reflection, and fix what you see in memory", ""
+		},
+	}
+	r.defs = append(r.defs, r.specs["remember_here"].def, r.specs["recall_nearby"].def, r.specs["recall"].def, r.specs["photo"].def, r.specs["look_in_mirror"].def)
 }
 
 func placeKey(p world.Point) string { return fmt.Sprintf("place-%d-%d", p.X, p.Y) }
@@ -778,8 +799,8 @@ func (r *Runner) updateSpirit(ending string) {
 	switch ending {
 	case "rest":
 		s += spiritRest
-	case "photo":
-		s += spiritCreative
+	case "photo", "look_in_mirror":
+		s += spiritCreative // expressive acts — the real lift (self-portrait counts)
 	}
 	exploring := ending == "move" && r.lastNewCell
 	if ending != "" && ending == r.prevAction && !exploring {
@@ -935,6 +956,19 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 			prompt.Action{ID: "recall_nearby", Label: "recall the places nearby"},
 			prompt.Action{ID: "recall", Label: "recall what you remember about something"},
 			prompt.Action{ID: "photo", Label: "look closely and describe where you are"})
+	}
+	// Mirror: a findable self-portrait object. Visible from afar (seekable) and, when stood on,
+	// offers the self-portrait act. v1 keeps it visible so the test reliably fires; a rarer/hidden
+	// mirror (does it SEEK it unprompted?) is a later refinement.
+	if m, ok := r.w.Mirror(); ok {
+		if r.w.Pos() == m {
+			v.State = append(v.State, "A mirror stands here, still and clear.")
+			if !r.cfg.KhipuOff {
+				v.Actions = append(v.Actions, prompt.Action{ID: "look_in_mirror", Label: "look at yourself in the mirror"})
+			}
+		} else if b, ok2 := r.w.BearingLine(world.Point{X: m.X, Y: m.Y}); ok2 {
+			v.State = append(v.State, "A mirror catches the light "+b+".")
+		}
 	}
 	// set_heading: navigation scaffold for non-mission worlds (offered even under
 	// -khipu-off there). Not in quests — missions carry intent, and it was the PIN's

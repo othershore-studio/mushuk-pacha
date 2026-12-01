@@ -185,6 +185,7 @@ func cmdRun(argv []string) error {
 	khipuOff := fs.Bool("khipu-off", false, "A/B control: disable memory entirely (context-only)")
 	noHeading := fs.Bool("no-heading", false, "disable the held-heading tool (run de-sink alone)")
 	freeRoam := fs.Bool("free-roam", false, "no goal/target and no success: the world is just there, run to the turn cap — tests whether a goalless Wawa generates any behavior (spirit as the only latent driver). Use with a non-quest world.")
+	mirror := fs.Bool("mirror", false, "place a findable mirror: standing on it offers the self-portrait act (describe yourself). The self-description phase.")
 	keepContext := fs.Bool("keep-context", false, "keep chat history across turns (old mode); default: each turn is fresh, Khipu is the only memory")
 	ablateAt := fs.Int("ablate-at", 0, "wipe the Khipu just before this trial (MIT delete-a-note); 0 = never")
 	quiet := fs.Bool("quiet", false, "suppress the live render")
@@ -259,7 +260,7 @@ func cmdRun(argv []string) error {
 		Seed: *seed, MaxTurns: *turns, Trials: *trials, ResetEvery: *reset, CognitiveCap: *cap_,
 		TurnDelay: *delay, Dir: *dir, WorldTmpl: tmpl, Quiet: *quiet,
 		KhipuOff: *khipuOff, AblateAtTrial: *ablateAt, KeepContext: *keepContext,
-		NoHeading: *noHeading, FreeRoam: *freeRoam, Temp: t, Thinking: thinkMode, Effort: *effort,
+		NoHeading: *noHeading, FreeRoam: *freeRoam, Mirror: *mirror, Temp: t, Thinking: thinkMode, Effort: *effort,
 		Backpack: *backpack, BagCap: *bagCap, CluePaper: *cluePaper, Scarcity: *scarcity,
 	})
 	if err != nil {

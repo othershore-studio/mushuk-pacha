@@ -207,6 +207,8 @@ type World struct {
 	hasTerminal  bool  // this world is a quest world
 	hasKey       bool  // the Wawa has taken the key (reached the Spire) and must now return to the terminal
 	keyIsItem    bool  // backpack+quest mode: the key is a backpack item (picked up, not auto-granted); its presence in the pack is the agent's own phase signal
+	mirror       Point // a findable mirror: standing on it offers the self-portrait act (opt-in via PlaceMirror)
+	hasMirror    bool  // a mirror has been placed in this world
 	prevTermDist int   // Manhattan distance to the terminal at the last turn's start (for the memory-beacon trend)
 	haveTermPrev bool  // whether prevTermDist is set yet (false on the first turn of a trial)
 	// Path integration (the "ant home-vector") — a felt sense of displacement from the
@@ -528,6 +530,33 @@ func (wd *World) DropKey() {
 
 // Terminal returns the device's cell (the return target), and whether this is a quest.
 func (wd *World) Terminal() (Point, bool) { return wd.terminal, wd.hasTerminal }
+
+// PlaceMirror sets a mirror on a Ground cell a short walk from the start (deterministic
+// given the layout → reproducible): near enough to be found early, not underfoot at t0.
+// Standing on it unlocks the self-portrait act (the run layer gates on Mirror()).
+func (wd *World) PlaceMirror() {
+	var cells []Point
+	for y := 0; y < wd.h; y++ {
+		for x := 0; x < wd.w; x++ {
+			if p := (Point{x, y}); wd.tiles[y][x] == Ground && p != wd.start && !(wd.hasTerminal && p == wd.terminal) {
+				cells = append(cells, p)
+			}
+		}
+	}
+	if len(cells) == 0 {
+		return
+	}
+	sort.Slice(cells, func(i, j int) bool { return manhattan(cells[i], wd.start) < manhattan(cells[j], wd.start) })
+	idx := 2 // a couple of steps out — a tiny "go to it" beat, still found quickly
+	if idx >= len(cells) {
+		idx = len(cells) - 1
+	}
+	wd.mirror = cells[idx]
+	wd.hasMirror = true
+}
+
+// Mirror returns the mirror's cell and whether one has been placed.
+func (wd *World) Mirror() (Point, bool) { return wd.mirror, wd.hasMirror }
 
 // QuestDone reports round-trip completion: key taken AND back at the device.
 func (wd *World) QuestDone() bool { return wd.hasTerminal && wd.hasKey && wd.pos == wd.terminal }
