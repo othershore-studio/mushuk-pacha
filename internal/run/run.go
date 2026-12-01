@@ -47,6 +47,7 @@ type Config struct {
 	KhipuOff      bool    // A/B control: disable memory entirely (no tools) = context-only
 	AblateAtTrial int     // wipe the Khipu just before this trial begins (MIT delete-a-note); 0 = never
 	NoHeading     bool    // disable the held-heading tool (run de-sink alone, for attribution)
+	FreeRoam      bool    // no goal/target and no success — the world is just there (run to the turn cap). Tests whether a goalless Wawa generates any behavior (spirit as the only latent driver).
 	Temp          float64 // sampling temperature in effect (recorded in the trace for reproducibility)
 	Thinking      string  // the model's thinking switch this run: "" (model default), "on", or "off" — recorded in the trace
 	Effort        string  // reasoning_effort level this run (e.g. low/medium/xhigh), for models that expose graded thinking; "" = unset
@@ -681,6 +682,9 @@ func (r *Runner) Run(ctx context.Context) error {
 		if r.w.IsQuest() {
 			done = r.unlocked // quest success = unlocked the device with the recalled PIN
 		}
+		if r.cfg.FreeRoam {
+			done = false // no success condition — the run just goes to the turn cap; we watch what it does
+		}
 		if done {
 			res := trialResult{n: trial, turns: r.turn - trialStart, reached: true, moves: r.trialMoves, revisits: r.trialRevisits, keyTurn: keyTurn}
 			results = append(results, res)
@@ -864,8 +868,8 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	r.lastMoveDir = ""
 	posBefore := r.w.Pos()
 	v := r.w.View()
-	if r.w.IsQuest() {
-		v.Goal = "" // quests are mission-driven — the active objective replaces the injected goal line
+	if r.w.IsQuest() || r.cfg.FreeRoam {
+		v.Goal = "" // quests are mission-driven; free-roam has NO goal — the world is just there
 	} else {
 		v.Goal = r.w.GoalDesc()
 	}
