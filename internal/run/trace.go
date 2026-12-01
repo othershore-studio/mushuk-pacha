@@ -120,6 +120,7 @@ type worldState struct {
 	Target   *[2]int `json:"target,omitempty"`
 	AtTarget bool    `json:"at_target"`
 	Energy   int     `json:"energy"`
+	Spirit   int     `json:"spirit"`            // expressive-axis resource (0–100), rounded
 	HasKey   bool    `json:"has_key,omitempty"` // quest: the Wawa is carrying the key (return leg in progress)
 	Mission  string  `json:"mission,omitempty"` // the active mission's ID (the MissionLog's current objective)
 }

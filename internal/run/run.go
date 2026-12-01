@@ -125,11 +125,29 @@ type Runner struct {
 	lastItemName  string   // the most recently collected item (offers "save info about it")
 	lastItemDesc  string   // its detailed description
 	cluePaperRead bool     // the found-page clue has been read (auto-encoded) — read once
+	// Expressive axis (the spirit resource — see runbooks/mushuk-pacha-photo.md §4):
+	spirit       float64 // 0–100; restored by expressive acts (Photo), drained by drift + monotony
+	prevAction   string  // the previous turn's ENDING action (for the monotony penalty)
+	repeatStreak int     // consecutive turns whose ending action repeated (capped drain)
 }
 
 const backpackCap = 10
 
 const stuckNudgeAt = 3 // after this many stuck tries in one direction, nudge a rethink
+
+// Spirit (expressive axis) — starting values; the restore:drift:monotony ratio is the
+// tuning dial (see runbooks/mushuk-pacha-photo.md §4). v1 is penalty-free: a low value
+// only dims the readout and fires the nudge — it gates nothing.
+const (
+	spiritStart       = 75.0
+	spiritCap         = 100.0
+	spiritDrift       = 1.0  // per-turn downward drift (life wears on)
+	spiritRest        = 3.0  // a rest is a small breather
+	spiritCreative    = 15.0 // an expressive act (Photo) is the real lift
+	spiritMonotony    = 1.0  // × the (capped) repeat streak
+	spiritMonotonyCap = 4    // the repeat-streak penalty stops growing here
+	spiritLowBand     = 40.0 // below this, the nudge fires
+)
 
 const (
 	hygieneFade      = 0.3 // between-trial salience multiplier when -hygiene is on
@@ -162,6 +180,7 @@ func New(be backend.Backend, cfg Config) (*Runner, error) {
 		rnd:      rand.New(rand.NewSource(cfg.Seed)),
 		specs:    map[string]toolSpec{},
 		missions: NewMissionLog(),
+		spirit:   spiritStart,
 		trace:    tr, raw: rw, out: os.Stdout,
 	}
 	// Per-run unlock PIN — seeded (reproducible) but derived off a separate stream so it
@@ -491,7 +510,27 @@ func (r *Runner) buildTools() {
 			return res, ""
 		},
 	}
-	r.defs = append(r.defs, r.specs["remember_here"].def, r.specs["recall_nearby"].def, r.specs["recall"].def)
+	// photo — the first EXPRESSIVE act (see runbooks/mushuk-pacha-photo.md). The Wawa
+	// "takes a photo" purely by DESCRIBING: the description is the artifact, stored as a
+	// vivid, photo-tagged place memory (the photobook = the photo-tagged memories; renders
+	// are post-mortem, v1 text-only). Restoring spirit is handled by the end-of-turn update
+	// keyed off this being the ending action. Keyed per place+turn so each photo is its own
+	// entry (not an upsert over the cell). A memory act → Khipu-on only.
+	r.specs["photo"] = toolSpec{
+		def: backend.ToolDef{Name: "photo", Description: "Look closely at where you are and describe it in vivid detail — the sight stays with you, fixed in memory.",
+			Parameters: json.RawMessage(`{"type":"object","properties":{"description":{"type":"string","description":"a vivid, detailed description of everything you see here"}},"required":["description"]}`)},
+		endsTurn: true,
+		run: func(turn int, args json.RawMessage) (string, string) {
+			var a struct{ Description string }
+			if err := json.Unmarshal(args, &a); err != nil || strings.TrimSpace(a.Description) == "" {
+				return "there is nothing to describe", "bad_args"
+			}
+			p := r.w.Pos()
+			r.k.Remember(turn, fmt.Sprintf("photo-%d-%d-t%d", p.X, p.Y, turn), strings.TrimSpace(a.Description), []string{"photo", "sight", "place"})
+			return "you take a long look, and fix the sight in memory", ""
+		},
+	}
+	r.defs = append(r.defs, r.specs["remember_here"].def, r.specs["recall_nearby"].def, r.specs["recall"].def, r.specs["photo"].def)
 }
 
 func placeKey(p world.Point) string { return fmt.Sprintf("place-%d-%d", p.X, p.Y) }
@@ -725,6 +764,54 @@ func (r *Runner) maybeAblate(trial int) {
 	}
 }
 
+// updateSpirit moves the expressive-axis resource once per turn, keyed off the turn's
+// ENDING action. rest gives a small lift, an expressive act (photo) the real one; every
+// turn drifts down; repeating the same ending action drains (capped) — monotony — except
+// moving onto new ground, which is exploration, not repetition. v1 is penalty-free: the
+// value only sets the readout band + the nudge (see oneTurn), it gates nothing.
+func (r *Runner) updateSpirit(ending string) {
+	s := r.spirit - spiritDrift
+	switch ending {
+	case "rest":
+		s += spiritRest
+	case "photo":
+		s += spiritCreative
+	}
+	exploring := ending == "move" && r.lastNewCell
+	if ending != "" && ending == r.prevAction && !exploring {
+		r.repeatStreak++
+		pen := r.repeatStreak
+		if pen > spiritMonotonyCap {
+			pen = spiritMonotonyCap
+		}
+		s -= float64(pen) * spiritMonotony
+	} else {
+		r.repeatStreak = 0
+	}
+	r.prevAction = ending
+	switch {
+	case s > spiritCap:
+		s = spiritCap
+	case s < 0:
+		s = 0
+	}
+	r.spirit = s
+}
+
+// spiritBand is the qualitative readout the Wawa sees (never a number).
+func spiritBand(s float64) string {
+	switch {
+	case s >= 70:
+		return "bright"
+	case s >= 40:
+		return "steady"
+	case s >= 15:
+		return "dim"
+	default:
+		return "guttering"
+	}
+}
+
 // sleep waits the inter-turn delay, returning false if interrupted.
 func (r *Runner) sleep(ctx context.Context) bool {
 	if r.cfg.TurnDelay <= 0 {
@@ -812,6 +899,14 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 			v.Mission = append(v.Mission, obj)
 		}
 	}
+	// Spirit — the expressive-axis readout (qualitative, never a number). When low, the
+	// nudge NAMES the lift (Photo), because the reactive 12B won't reach for expression
+	// unprompted — same initiative wall as unlock. v1 penalty-free: this only dims the
+	// readout + offers; it degrades nothing. (Nudge only when Photo exists, i.e. Khipu on.)
+	v.State = append(v.State, "Your spirit is "+spiritBand(r.spirit)+".")
+	if r.spirit < spiritLowBand && !r.cfg.KhipuOff {
+		v.State = append(v.State, "You could lift your spirit by stopping to really look at where you are and describe it.")
+	}
 	// Engine error-monitoring: if it has been stuck trying the same move, say so.
 	if r.stuckStreak >= stuckNudgeAt {
 		v.State = append(v.State, "You have tried to move "+r.stuckDir+" several times and cannot — it is not working. Try a different way.")
@@ -834,7 +929,8 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 		v.Actions = append(v.Actions,
 			prompt.Action{ID: "remember_here", Label: "remember something"},
 			prompt.Action{ID: "recall_nearby", Label: "recall the places nearby"},
-			prompt.Action{ID: "recall", Label: "recall what you remember about something"})
+			prompt.Action{ID: "recall", Label: "recall what you remember about something"},
+			prompt.Action{ID: "photo", Label: "look closely and describe where you are"})
 	}
 	// set_heading: navigation scaffold for non-mission worlds (offered even under
 	// -khipu-off there). Not in quests — missions carry intent, and it was the PIN's
@@ -879,6 +975,7 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	var mi modelInfo
 	cognitive := 0
 	committed := false
+	endingAction := "" // the tool that ended the turn — drives the spirit update
 	for !committed {
 		res, err := turn.Ask(ctx, r.be, r.conv, r.defs, nil)
 		mi.Exchanges++
@@ -920,6 +1017,7 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 			r.printAct(name, args, result, flag)
 			if ok && spec.endsTurn {
 				committed = true
+				endingAction = name
 				break
 			}
 			if !ok || !spec.endsTurn {
@@ -943,6 +1041,10 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	} else {
 		r.stuckDir, r.stuckStreak = "", 0
 	}
+
+	// Expressive axis: move spirit by the turn's ending action (exploration vs monotony vs
+	// rest vs expression). Done before the trace write so worldState records the new value.
+	r.updateSpirit(endingAction)
 
 	r.trace.write(traceRecord{
 		Run: r.cfg.RunID, Seed: r.cfg.Seed, Turn: r.turn, Event: "turn", T: nowRFC3339(),
@@ -1036,7 +1138,7 @@ func featureTag(desc string) string {
 
 func (r *Runner) worldState() *worldState {
 	p := r.w.Pos()
-	ws := &worldState{Pos: [2]int{p.X, p.Y}, AtTarget: r.w.AtTarget(), Energy: r.w.Energy(), HasKey: r.w.HasKey()}
+	ws := &worldState{Pos: [2]int{p.X, p.Y}, AtTarget: r.w.AtTarget(), Energy: r.w.Energy(), Spirit: int(r.spirit + 0.5), HasKey: r.w.HasKey()}
 	if t, ok := r.w.Target(); ok {
 		ws.Target = &[2]int{t.X, t.Y}
 	}
