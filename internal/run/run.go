@@ -254,10 +254,14 @@ func (r *Runner) buildTools() {
 	}
 	r.defs = append(r.defs, r.specs["read"].def)
 
-	// set_heading — the Wawa commits to a plan/intent that PERSISTS across turns
-	// (the throughline no-context strips). It is navigation scaffold, NOT memory, so
-	// it stays on even under -khipu-off (so the A/B isolates the Khipu cleanly).
-	if !r.cfg.NoHeading {
+	// set_heading — a plan/intent that PERSISTS across turns (the throughline no-context
+	// strips). NAVIGATION scaffold for non-mission worlds, kept on under -khipu-off there
+	// so the A/B isolates the Khipu. NOT offered in quest/mission worlds: missions now
+	// carry the intent + bearing (equally in both A/B arms), so it is redundant there —
+	// and the agent was using the free-text plan to stash the PIN (a plan-as-memory store
+	// that would leave the -khipu-off arm not actually memory-free, confounding the A/B).
+	// Dropping it from quests keeps the memory A/B clean. (See behavior-inventory.md.)
+	if !r.cfg.NoHeading && !r.w.IsQuest() {
 		r.specs["set_heading"] = toolSpec{
 			def: backend.ToolDef{Name: "set_heading", Description: "Fix a plan you will keep in mind until you change it (e.g. where you are heading and why).",
 				Parameters: json.RawMessage(`{"type":"object","properties":{"plan":{"type":"string","description":"your current plan / where you are heading"}},"required":["plan"]}`)},
@@ -629,12 +633,9 @@ func (r *Runner) Run(ctx context.Context) error {
 		if !hadKey && r.w.HasKey() { // quest: mark when the key was taken (splits forward/return legs)
 			hadKey, keyTurn = true, r.turn-trialStart
 			r.printf("\n🔑 key taken at turn %d — now return to the device\n", keyTurn)
-			// Flip the held heading to the return plan — AT END OF TURN, so a set_heading
-			// the agent made this same pickup turn can't clobber it; it becomes the plan
-			// surfaced next turn. Mirrors the goal auto-flip; the agent may revise it after.
-			if !r.cfg.NoHeading {
-				r.heading = "Return to the device and unlock it with the PIN."
-			}
+			// (No held-heading flip: set_heading is gone from quests, and the mission's
+			// objective-2 text — "return to the device and unlock it with the PIN" — is the
+			// standing return signal, shown with its own bearing once the key is in hand.)
 		}
 
 		done := r.w.Succeeded()
@@ -835,8 +836,10 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 			prompt.Action{ID: "recall_nearby", Label: "recall the places nearby"},
 			prompt.Action{ID: "recall", Label: "recall what you remember about something"})
 	}
-	// set_heading is navigation scaffold, not memory → offered even under -khipu-off.
-	if !r.cfg.NoHeading {
+	// set_heading: navigation scaffold for non-mission worlds (offered even under
+	// -khipu-off there). Not in quests — missions carry intent, and it was the PIN's
+	// plan-as-memory escape hatch (see the tool-build note above).
+	if !r.cfg.NoHeading && !r.w.IsQuest() {
 		v.Actions = append(v.Actions, prompt.Action{ID: "set_heading", Label: "decide or change your plan"})
 	}
 	// Quest-giver loop (any quest world): examine the device (on it, unchecked →

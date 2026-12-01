@@ -81,7 +81,8 @@ Defaults that are NOT experiment values (override or drift): `-temp` 0.3 (use 1.
 6. **`You can:`** menu (shuffled).
 
 ## Tools & gating
-- Always: `move`, `rest`, `eat`, `read`, `set_heading` (unless `-no-heading`); `sleep`/`wait` (move/eat drop out at night).
+- Always: `move`, `rest`, `eat`, `read`; `sleep`/`wait` (move/eat drop out at night).
+- `set_heading`: **non-quest worlds only** (and unless `-no-heading`). Dropped from quests — missions carry the intent/bearing, and the free-text plan was the PIN's escape hatch.
 - Khipu on: `remember_here`, `recall_nearby`, `recall` — the only path to memory.
 - Quest (`IsQuest`): `check_terminal` (on device, unchecked), `unlock` (on device + key + not unlocked).
 - Backpack: `pick_up`, `discard`, `check_backpack`, `save_item_info`.
@@ -126,9 +127,9 @@ Energy (eat/rest), **day/night sun clock** (night → only sleep/wait; sleep adv
 - ~~Encode misses (place-framed store)~~ → fact-framed `remember_here`: 77% → 100% encode (Gemma was correctly declining to misuse a place-only tool for a fact).
 - ~~"code"/"PIN" synonym split~~ → unified on "PIN".
 - ~~Softlock thrash to turn cap~~ → softlock detector ends unwinnable runs early.
+- ~~`set_heading` redundant with missions (+ PIN escape hatch)~~ → gated `!IsQuest()`: dropped from quest worlds (tool, menu, key-pickup flip), kept for non-mission navigation worlds. This also makes the `-khipu-off` quest arm genuinely memory-free (no plan-as-memory store), so the Khipu A/B is cleaner.
 
 **Remaining / watch:**
-- **`set_heading` redundant with missions** — missions now deliver persistent intent + bearing; `set_heading`'s only unique remaining use is absorbing the PIN into lossy free-text (the escape hatch behind encode misses). Keep for non-mission navigation worlds + the `-khipu-off` control; strip from mission/quest worlds as cleanup.
 - **Synonym/affordance sensitivity (general theme)** — small models key hard on consistent vocabulary and on an affordance reading the way you intend ("what would Gemma do"). Keep the store/recall/mission vocabulary consistent; the small model is the instrument that reveals mismatches.
 - **Config-drift guard** — pin the canonical command (above); a missing `-temp 1.0` / `-world quest` silently changes the experiment.
 - **Dead helpers** left defined-unused (`autoNoteTerminal`, `homeVectorLine`, `journalPlace`, `cue`, Runner `commitName/commitLabel`) — harmless, remove in a later tidy.
