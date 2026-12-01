@@ -5,7 +5,8 @@ versions with it (a mechanism change updates this file in the same commit). Purp
 catch drift between intent and behavior.
 
 Last audited: 2026-11-30, after the **3-pillar redesign** (missions/objectives, intentional
-memory, auto-inject removed, flag cleanup).
+memory, auto-inject removed, flag cleanup) **+ honest-memory tuning** (content-match recall,
+fact-framed store [encode 77%→100%], unified PIN vocabulary, softlock detector).
 
 ---
 
@@ -87,8 +88,8 @@ Defaults that are NOT experiment values (override or drift): `-temp` 0.3 (use 1.
 
 ## Memory
 - **No auto-inject.** Nothing surfaces. (`Surface`/`cue` are gone from the percept.)
-- **Recall:** `recall(query)` → top-3 by meaning; `recall_nearby` → adjacent remembered places; a recall is carried 1 turn forward (`You recently recalled:`).
-- **Writes:** `remember_here`, `save_item_info`. (No `set_goal` — missions replaced it.)
+- **Recall (content-match):** `recall(query)` → top-3 by token-overlap over a memory's **name + tags + description body** (stopwords dropped), scored ×salience; `recall_nearby` → adjacent remembered places; a recall is carried 1 turn forward (`You recently recalled:`). A cue word that is genuinely *in* a memory (its body, name or a tag) retrieves it — recall no longer depends on the agent having pre-guessed a tag at store time.
+- **Writes:** `remember_here`, `save_item_info`. (No `set_goal` — missions replaced it.) `remember_here` is framed as a **general store** ("remember something — a fact, a code, a place"), not a place-only note: the place-coupled framing caused a 23% PIN-encode miss (Gemma read it as "note the location" and routed the PIN to `set_heading` instead); fact-framing took encode 77% → 100% (n=30, 2-turn). It is still place-*keyed* internally so `recall_nearby` works.
 - **No auto-encoding** of the device/PIN or places — the Wawa must store deliberately.
 
 ## Missions / objectives (`mission.go`)
@@ -98,9 +99,10 @@ Defaults that are NOT experiment values (override or drift): `-temp` 0.3 (use 1.
 - Recorded in `trace.world.mission` (active mission ID).
 
 ## Quest mechanics
-- `check_terminal`: **first** check reveals the PIN once + discovers the mission; a **re-check** reminds a code exists but **never re-reveals it** (decision 1b). The PIN is **not auto-stored** — remember it or lose it.
+- `check_terminal`: **first** check reveals the PIN once + discovers the mission; a **re-check** reminds a PIN exists but **never re-reveals it** (decision 1b). The PIN is **not auto-stored** — remember it or lose it. Vocabulary is unified on **"PIN"** throughout (device text, re-check, system prompt) — the earlier "code"/"PIN" split was a synonym inconsistency small models are sensitive to.
 - `unlock`: correct PIN at the device with the key → success.
 - key-as-item (quest + backpack): the key must be picked up; `hasKey` ⇔ key in pack.
+- **Softlock detector** (`softlocked`/`pinRecoverable`): once the one-time PIN is consumed and the key is in hand, if the PIN is recoverable from **neither** a stored memory **nor** the held heading, the quest is unwinnable (the device never re-reveals it). The run then ends with `end: softlock` instead of thrashing to the cap. Conservative (requires the key, so forward-leg navigation data is kept); caveat: a literal digit-substring test, so a PIN spelled out in words would read as unrecoverable.
 
 ## Body loop
 Energy (eat/rest), **day/night sun clock** (night → only sleep/wait; sleep advances ⅓ day; far beacons hidden), stuck-nudge.
@@ -119,8 +121,16 @@ Energy (eat/rest), **day/night sun clock** (night → only sleep/wait; sleep adv
 - ~~Missions drive nothing~~ → missions now drive the objective + bearing + success.
 - ~~Ambient crutch confound~~ → no ambient mode; memory is intentional, `-khipu-off` is the only control.
 
+**Resolved (honest-memory tuning, 2026-11-30 session):**
+- ~~Recall query-sensitivity (tag-only match)~~ → content-match recall: body is searchable, so a cue word in the memory retrieves it (was a coin-flip on `recall("PIN")`).
+- ~~Encode misses (place-framed store)~~ → fact-framed `remember_here`: 77% → 100% encode (Gemma was correctly declining to misuse a place-only tool for a fact).
+- ~~"code"/"PIN" synonym split~~ → unified on "PIN".
+- ~~Softlock thrash to turn cap~~ → softlock detector ends unwinnable runs early.
+
 **Remaining / watch:**
+- **`set_heading` redundant with missions** — missions now deliver persistent intent + bearing; `set_heading`'s only unique remaining use is absorbing the PIN into lossy free-text (the escape hatch behind encode misses). Keep for non-mission navigation worlds + the `-khipu-off` control; strip from mission/quest worlds as cleanup.
+- **Synonym/affordance sensitivity (general theme)** — small models key hard on consistent vocabulary and on an affordance reading the way you intend ("what would Gemma do"). Keep the store/recall/mission vocabulary consistent; the small model is the instrument that reveals mismatches.
 - **Config-drift guard** — pin the canonical command (above); a missing `-temp 1.0` / `-world quest` silently changes the experiment.
 - **Dead helpers** left defined-unused (`autoNoteTerminal`, `homeVectorLine`, `journalPlace`, `cue`, Runner `commitName/commitLabel`) — harmless, remove in a later tidy.
-- **Fresh baseline** — removing auto-inject reset the experimental baseline; all prior findings were "the ambient era." The new system is the honest-memory world (the #1 experiment); re-baseline the roster under it.
+- **Fresh baseline** — the new system is the honest-memory world (the #1 experiment); re-baseline the roster under it.
 - **Inti** — a mission/objective panel (the viewer shows `trace.world.mission`; a dedicated panel is pending).

@@ -10,7 +10,12 @@
 //
 // v1 design (see mushuk-pacha-build-plan.md § Phase 1 Khipu):
 //   - node = {Name (unique handle), Description, Tags, Salience, timestamps in TURNS}.
-//   - retrieval = overlap(cue, name+tags tokens) × salience; "tags ARE links".
+//   - retrieval = overlap(cue, name+tags+description tokens) × salience — a cue
+//     word that is genuinely IN the memory (its body, name or a tag) retrieves it,
+//     so recall no longer depends on the agent having pre-guessed a tag at store
+//     time. Function words are dropped (see stopwords) so prose grammar doesn't
+//     match. Tags still contribute AND remain the intended link layer ("tags ARE
+//     links") for later spreading activation.
 //   - forget = SUPPRESS (lower salience, floored at ε — never delete); the agent
 //     has NO destroy primitive, so preserve-don't-delete holds by construction.
 //   - timestamps are recorded (created/updated/last_read, in turns) but NOT acted
@@ -316,7 +321,24 @@ func Load(path string) (*Store, error) {
 	return s, nil
 }
 
-// --- scoring helpers (tags ARE links; match on name+tags tokens, not the body) ---
+// --- scoring helpers (match on name+tags+description tokens; tags ARE links) ---
+
+// stopwords are high-frequency function words dropped from token matching, so a
+// cue keys on content rather than grammar. Kept deliberately small — only words
+// that carry no retrieval signal and would otherwise match across most prose
+// bodies (e.g. cue "the strange device" must not match every note containing
+// "the"). Content words, and all digits (the PIN), are always kept.
+var stopwords = map[string]bool{
+	"the": true, "a": true, "an": true, "and": true, "or": true, "but": true,
+	"is": true, "are": true, "was": true, "were": true, "be": true, "been": true,
+	"to": true, "of": true, "in": true, "on": true, "at": true, "it": true,
+	"its": true, "this": true, "that": true, "these": true, "those": true,
+	"with": true, "for": true, "from": true, "you": true, "your": true, "yours": true,
+	"i": true, "we": true, "us": true, "my": true, "me": true, "they": true,
+	"them": true, "here": true, "there": true, "when": true, "then": true,
+	"as": true, "by": true, "will": true, "not": true, "do": true, "does": true,
+	"did": true, "so": true, "if": true, "no": true, "yes": true,
+}
 
 func nodeTokens(n *Node) map[string]bool {
 	set := tokenSet(n.Name)
@@ -324,6 +346,9 @@ func nodeTokens(n *Node) map[string]bool {
 		for tok := range tokenSet(t) {
 			set[tok] = true
 		}
+	}
+	for tok := range tokenSet(n.Description) { // content-match: the body is searchable
+		set[tok] = true
 	}
 	return set
 }
@@ -333,6 +358,9 @@ func tokenSet(s string) map[string]bool {
 	for _, w := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	}) {
+		if stopwords[w] {
+			continue
+		}
 		set[w] = true
 	}
 	return set

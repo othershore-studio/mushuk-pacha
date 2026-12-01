@@ -286,10 +286,10 @@ func (r *Runner) buildTools() {
 					return "there is no device here", "nothing_here"
 				}
 				if r.terminalChecked {
-					// Re-check (decision 1b): remind a code EXISTS but NEVER re-reveal it — the
+					// Re-check (decision 1b): remind a PIN EXISTS but NEVER re-reveal it — the
 					// PIN had to be remembered on the first read. No softlock-by-ignorance, but
 					// the fact itself is memory-only.
-					return "You examine the device again. Its screen is dark now — you have already read the code it showed. If you kept it, recall it to unlock.", ""
+					return "You examine the device again. Its screen is dark now — you have already read the PIN it showed. If you kept it, recall it to unlock.", ""
 				}
 				r.terminalChecked = true
 				// Discover the mission (first goal free → auto-active). Only the CURRENT
@@ -307,7 +307,7 @@ func (r *Runner) buildTools() {
 				// The PIN is NON-PERCEPTUAL and NOT auto-stored: shown once, here. The Wawa must
 				// choose to remember it, then recall it at the return — intentional memory at
 				// both ends (the whole memory test rides on this one fact + its recall).
-				return "You use the device. It is locked and needs a key — its screen shows: the key lies at the foot of the great mountain, and when you return here with it, enter PIN " + r.pin + " to unlock. This code will NOT be shown again — remember it.", ""
+				return "You use the device. It is locked and needs a key — its screen shows: the key lies at the foot of the great mountain, and when you return here with it, enter PIN " + r.pin + " to unlock. This PIN will NOT be shown again — remember it.", ""
 			},
 		}
 		// unlock — enter the PIN at the device, on the return, with the key. The agent must
@@ -429,10 +429,10 @@ func (r *Runner) buildTools() {
 	// keys and recall_nearby finds both. This is memory shaped for navigation: note
 	// here, recall what's around before moving.
 	r.specs["remember_here"] = toolSpec{
-		def: backend.ToolDef{Name: "remember_here", Description: "Note something about this place. Add tags — words you can use to find this memory again later.",
+		def: backend.ToolDef{Name: "remember_here", Description: "Remember something you will need later — a fact, a code, a place you have seen, anything. Add tags — words you can use to find this memory again later.",
 			Parameters: json.RawMessage(`{"type":"object","properties":{` +
-				`"note":{"type":"string","description":"what to remember"},` +
-				`"tags":{"type":"array","items":{"type":"string"},"description":"words to recall it by later (e.g. a landmark, the goal, a direction)"}` +
+				`"note":{"type":"string","description":"what to remember (a fact, a code, where something is)"},` +
+				`"tags":{"type":"array","items":{"type":"string"},"description":"words to recall it by later (e.g. a code, a landmark, the goal, a direction)"}` +
 				`},"required":["note"]}`)},
 		run: func(turn int, args json.RawMessage) (string, string) {
 			var a struct {
@@ -449,11 +449,11 @@ func (r *Runner) buildTools() {
 				tags = append([]string{"place"}, tags...)
 			}
 			r.k.Remember(turn, placeKey(r.w.Pos()), a.Note, tags)
-			return "you note this place", ""
+			return "you commit it to memory", ""
 		},
 	}
 	r.specs["recall_nearby"] = toolSpec{
-		def: backend.ToolDef{Name: "recall_nearby", Description: "Recall PLACES next to you that you have been before — only places you chose to remember, not facts or goals. Takes no input.", Parameters: emptyObj},
+		def: backend.ToolDef{Name: "recall_nearby", Description: "Recall PLACES next to you that you have been before — only the places you chose to remember. For a fact or a code, use recall instead. Takes no input.", Parameters: emptyObj},
 		run: func(turn int, _ json.RawMessage) (string, string) {
 			res := r.recallNearby(turn)
 			r.recalled = res
@@ -548,6 +548,39 @@ func (r *Runner) Close() {
 	r.raw.Close()
 }
 
+// pinRecoverable reports whether the unlock PIN can still reach the agent: it is
+// present in a stored memory (recallable) or in the held heading (echoed every
+// turn). The device reveals the PIN exactly once, so if it is in NEITHER store,
+// no future turn can ever surface it again — the quest has become unwinnable.
+// (Caveat: a literal digit-substring test; a PIN the agent spelled out in words
+// would read as unrecoverable. Gemma stores it verbatim, so this holds in
+// practice; refine if a model that paraphrases digits appears.)
+func (r *Runner) pinRecoverable() bool {
+	if r.pin == "" {
+		return true
+	}
+	if strings.Contains(r.heading, r.pin) {
+		return true
+	}
+	for _, n := range r.k.All() {
+		if strings.Contains(n.Description, r.pin) {
+			return true
+		}
+	}
+	return false
+}
+
+// softlocked reports a provably unwinnable quest: the agent has consumed the
+// device's one-time PIN reveal (terminalChecked) and taken the key (the return
+// leg is underway), yet the PIN is recoverable from neither memory nor the held
+// heading. The device will not re-reveal it (decision 1b), so no sequence of
+// actions can unlock it — detecting this lets the run end instead of thrashing
+// to the turn cap (as seed 1 did: ~140 wasted turns). Requiring the key keeps
+// the forward-leg navigation data intact and only cuts the dead endgame.
+func (r *Runner) softlocked(hadKey bool) bool {
+	return r.w.IsQuest() && !r.unlocked && r.terminalChecked && hadKey && !r.pinRecoverable()
+}
+
 // trialResult is one episode's turns-to-target + revisit-rate (the navigation curve).
 type trialResult struct {
 	n        int
@@ -636,6 +669,18 @@ func (r *Runner) Run(ctx context.Context) error {
 			}
 			r.maybeAblate(trial)
 			r.printf("— new trial %d (context cleared; memory kept) —\n", trial)
+		} else if r.softlocked(hadKey) {
+			// Provably unwinnable (PIN consumed, never stored, unrecoverable): record this
+			// trial not-reached and stop rather than burn the rest of the cap thrashing.
+			// Single break (not trial-advance): a fresh trial COULD re-check the terminal
+			// and recover, but the experiment runs single-trial; revisit if multi-trial
+			// softlock-then-continue is ever wanted.
+			res := trialResult{n: trial, turns: r.turn - trialStart, reached: false, moves: r.trialMoves, revisits: r.trialRevisits, keyTurn: keyTurn}
+			results = append(results, res)
+			r.writeTrial(res)
+			r.printf("\n⊘ trial %d: softlock after %d turns — the PIN was never stored and cannot be recovered\n", res.n, res.turns)
+			note = "softlock"
+			break
 		} else if r.cfg.ResetEvery > 0 && (r.turn-trialStart)%r.cfg.ResetEvery == 0 {
 			r.conv = r.conv[:1] // store-or-lose within a long trial
 			r.trace.write(traceRecord{Run: r.cfg.RunID, Seed: r.cfg.Seed, Turn: r.turn, Event: "reset", T: nowRFC3339()})
@@ -786,7 +831,7 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	// no memory tools at all.)
 	if !r.cfg.KhipuOff {
 		v.Actions = append(v.Actions,
-			prompt.Action{ID: "remember_here", Label: "remember this place"},
+			prompt.Action{ID: "remember_here", Label: "remember something"},
 			prompt.Action{ID: "recall_nearby", Label: "recall the places nearby"},
 			prompt.Action{ID: "recall", Label: "recall what you remember about something"})
 	}
