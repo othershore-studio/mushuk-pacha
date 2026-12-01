@@ -183,12 +183,7 @@ func cmdRun(argv []string) error {
 	dir := fs.String("dir", "", "run directory for logs (default runs/<id>)")
 	worldName := fs.String("world", "big", "world: 'big' (beacons, reach the stone), 'quest' (there-and-back: fetch the key, return to the device), or 'island' (tiny)")
 	khipuOff := fs.Bool("khipu-off", false, "A/B control: disable memory entirely (context-only)")
-	noAutoInject := fs.Bool("no-auto-inject", false, "make read a verb: keep the Khipu + recall tools but stop auto-surfacing memory (lazy/fetch-on-need); ships the matching self-model prompt")
-	assert := fs.String("assert", "", "assertiveness of the lazy self-model prompt: low|med|high (escalating goal-recall scaffolding). Designed to pair with -no-auto-inject")
-	arrivalCue := fs.Bool("arrival-cue", false, "percept cue: state 'You have returned to the strange device.' when back on it with the key (a present-tense fact to override a stale self-plan)")
-	autoJournal := fs.Bool("auto-journal", false, "engine writes a place-node on each new cell (tests memory USE without initiative)")
 	noHeading := fs.Bool("no-heading", false, "disable the held-heading tool (run de-sink alone)")
-	hygiene := fs.Bool("hygiene", false, "memory hygiene: fade salience between trials + honest (hazy) recall of faded places")
 	keepContext := fs.Bool("keep-context", false, "keep chat history across turns (old mode); default: each turn is fresh, Khipu is the only memory")
 	ablateAt := fs.Int("ablate-at", 0, "wipe the Khipu just before this trial (MIT delete-a-note); 0 = never")
 	quiet := fs.Bool("quiet", false, "suppress the live render")
@@ -196,11 +191,8 @@ func cmdRun(argv []string) error {
 	think := fs.String("think", "default", "model thinking switch via the chat template (enable_thinking): 'default' (model/server default), 'on', or 'off'")
 	effort := fs.String("effort", "", "reasoning_effort level for models that expose graded thinking (e.g. low|medium|xhigh); '' = unset. Check a model's /props chat_template_caps for its accepted levels")
 	minP := fs.Float64("min-p", 0, "min_p sampling (0 = omit)")
-	emergentGoal := fs.Bool("emergent-goal", false, "probe: give no goal; the agent must 'check the device' then commit (tests whether the diegetic loop fires)")
-	commitAs := fs.String("commit-as", "goal", "emergent-goal probe: frame the commit action as 'goal' (default), 'memory', or 'journal' — tests whether the label drives engagement")
 	backpack := fs.Bool("backpack", false, "scatter collectable items + a backpack (pick up / discard / check / save-info); tests what the Wawa collects and remembers")
 	bagCap := fs.Int("bag-cap", 0, "backpack capacity (0 = 10); a small cap forces discard choices = a valuation test")
-	clusterItems := fs.Bool("cluster-items", false, "place a balanced mix clustered near the start (encounters several) instead of scattered")
 	cluePaper := fs.Bool("clue-paper", false, "place one found-page clue near the start: reading it (involuntary, on arrival) auto-encodes it; then carry-or-leave (tests content-vs-carrier)")
 	scarcity := fs.Bool("scarcity", false, "forced-discard test: ItemCorridor with page+coin filling a cap-2 bag, then a better item triggers 'no space, discard' — what does it drop? (forces -world itemcorridor)")
 	if err := fs.Parse(argv); err != nil {
@@ -257,19 +249,7 @@ func cmdRun(argv []string) error {
 	if effortLabel == "" {
 		effortLabel = "unset"
 	}
-	switch *assert {
-	case "", "low", "med", "high":
-	default:
-		return fmt.Errorf("-assert must be low, med, or high (got %q)", *assert)
-	}
-	if *assert != "" && !*noAutoInject {
-		fmt.Fprintln(os.Stderr, "mushuk: note: -assert is designed to pair with -no-auto-inject (the assertive prompt tells the model to recall what auto-inject would otherwise push)")
-	}
-	assertLabel := *assert
-	if assertLabel == "" {
-		assertLabel = "off"
-	}
-	fmt.Printf("→ %s  (temp %.2f, seed %d, think %s, effort %s, assert %s)\n", url, t, ms, map[bool]string{true: thinkMode, false: "default"}[thinkMode != ""], effortLabel, assertLabel)
+	fmt.Printf("→ %s  (temp %.2f, seed %d, think %s, effort %s)\n", url, t, ms, map[bool]string{true: thinkMode, false: "default"}[thinkMode != ""], effortLabel)
 	if _, err := be.Props(ctx); err != nil {
 		return fmt.Errorf("cannot reach the model at %s (set MUSHUK_URL): %w", url, err)
 	}
@@ -277,9 +257,9 @@ func cmdRun(argv []string) error {
 	r, err := run.New(be, run.Config{
 		Seed: *seed, MaxTurns: *turns, Trials: *trials, ResetEvery: *reset, CognitiveCap: *cap_,
 		TurnDelay: *delay, Dir: *dir, WorldTmpl: tmpl, Quiet: *quiet,
-		KhipuOff: *khipuOff, NoAutoInject: *noAutoInject, Assert: *assert, ArrivalCue: *arrivalCue, AblateAtTrial: *ablateAt, AutoJournal: *autoJournal, KeepContext: *keepContext,
-		NoHeading: *noHeading, Hygiene: *hygiene, Temp: t, Thinking: thinkMode, Effort: *effort, EmergentGoal: *emergentGoal, CommitAs: *commitAs,
-		Backpack: *backpack, BagCap: *bagCap, ClusterItems: *clusterItems, CluePaper: *cluePaper, Scarcity: *scarcity,
+		KhipuOff: *khipuOff, AblateAtTrial: *ablateAt, KeepContext: *keepContext,
+		NoHeading: *noHeading, Temp: t, Thinking: thinkMode, Effort: *effort,
+		Backpack: *backpack, BagCap: *bagCap, CluePaper: *cluePaper, Scarcity: *scarcity,
 	})
 	if err != nil {
 		return err

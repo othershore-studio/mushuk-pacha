@@ -21,21 +21,17 @@ import (
 // the real terrain and a multi-run watcher can discover+summarize each run folder
 // without parsing the whole trace. One file per run folder (no shared-writer contention).
 type runManifest struct {
-	Run          string       `json:"run"`
-	Model        string       `json:"model"`
-	NCtx         int          `json:"n_ctx,omitempty"`
-	Seed         int64        `json:"seed"`
-	Temp         float64      `json:"temp"`
-	Think        string       `json:"think,omitempty"`
-	Effort       string       `json:"effort,omitempty"`
-	Assert       string       `json:"assert,omitempty"`
-	NoAutoInject bool         `json:"no_auto_inject,omitempty"`
-	ArrivalCue   bool         `json:"arrival_cue,omitempty"`
-	Backpack     bool         `json:"backpack,omitempty"`
-	EmergentGoal bool         `json:"emergent_goal,omitempty"`
-	KhipuOff     bool         `json:"khipu_off,omitempty"`
-	Started      string       `json:"started"`
-	Layout       world.Layout `json:"layout"`
+	Run      string       `json:"run"`
+	Model    string       `json:"model"`
+	NCtx     int          `json:"n_ctx,omitempty"`
+	Seed     int64        `json:"seed"`
+	Temp     float64      `json:"temp"`
+	Think    string       `json:"think,omitempty"`
+	Effort   string       `json:"effort,omitempty"`
+	Backpack bool         `json:"backpack,omitempty"`
+	KhipuOff bool         `json:"khipu_off,omitempty"`
+	Started  string       `json:"started"`
+	Layout   world.Layout `json:"layout"`
 }
 
 // writeRunManifest writes run.json to the run directory. Best-effort: a failure is
@@ -110,13 +106,13 @@ type traceRecord struct {
 
 // trialInfo records one episode's turns-to-target (the navigation curve).
 type trialInfo struct {
-	N        int     `json:"n"`
-	Turns    int     `json:"turns"`
-	Reached  bool    `json:"reached"`
-	Moves    int     `json:"moves"`
-	Revisits int     `json:"revisits"`
-	RevisitRate float64 `json:"revisit_rate"` // revisits / moves — the direct "using spatial memory?" metric
-	KeyTurn  int     `json:"key_turn,omitempty"` // quest: turn (within the trial) the key was taken; 0 = never. Return leg = turns - key_turn.
+	N           int     `json:"n"`
+	Turns       int     `json:"turns"`
+	Reached     bool    `json:"reached"`
+	Moves       int     `json:"moves"`
+	Revisits    int     `json:"revisits"`
+	RevisitRate float64 `json:"revisit_rate"`       // revisits / moves — the direct "using spatial memory?" metric
+	KeyTurn     int     `json:"key_turn,omitempty"` // quest: turn (within the trial) the key was taken; 0 = never. Return leg = turns - key_turn.
 }
 
 type worldState struct {
@@ -151,22 +147,19 @@ type modelInfo struct {
 }
 
 type resolvedConfig struct {
-	URL        string `json:"url"`
-	Model      string `json:"model"`
-	NCtx       int    `json:"n_ctx"`
+	URL        string  `json:"url"`
+	Model      string  `json:"model"`
+	NCtx       int     `json:"n_ctx"`
 	Seed       int64   `json:"seed"`
 	Temp       float64 `json:"temp"`
 	MaxTurns   int     `json:"max_turns"`
-	Trials     int    `json:"trials"`
-	ResetEvery int    `json:"reset_every"`
-	CogCap     int    `json:"cognitive_cap"`
-	KhipuOff     bool   `json:"khipu_off"`
-	NoAutoInject bool   `json:"no_auto_inject,omitempty"` // "make read a verb": Khipu on but no ambient surfacing
-	Assert       string `json:"assert,omitempty"`         // assertiveness level of the lazy self-model prompt (low|med|high)
-	ArrivalCue   bool   `json:"arrival_cue,omitempty"`    // percept cue stating the agent is back at the device with the key
-	AblateAt   int    `json:"ablate_at_trial,omitempty"`
-	Thinking   string `json:"thinking,omitempty"` // "", "on", or "off" — the model's thinking switch for this run
-	Effort     string `json:"effort,omitempty"`   // reasoning_effort level (low/medium/xhigh), for models with graded thinking
+	Trials     int     `json:"trials"`
+	ResetEvery int     `json:"reset_every"`
+	CogCap     int     `json:"cognitive_cap"`
+	KhipuOff   bool    `json:"khipu_off"`
+	AblateAt   int     `json:"ablate_at_trial,omitempty"`
+	Thinking   string  `json:"thinking,omitempty"` // "", "on", or "off" — the model's thinking switch for this run
+	Effort     string  `json:"effort,omitempty"`   // reasoning_effort level (low/medium/xhigh), for models with graded thinking
 }
 
 // --- raw.jsonl: the model's ACTUAL output, one record per model exchange ---

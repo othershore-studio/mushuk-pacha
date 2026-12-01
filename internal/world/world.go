@@ -729,9 +729,9 @@ func (wd *World) View() prompt.View {
 	// register as time spent. (Night does not yet hide the beacons — that is a later,
 	// separately-tested increment.)
 	v.State = append(v.State, sunLine(wd.dayTurn))
-	if hv := wd.homeVectorLine(); hv != "" { // path-integration self-location — always on, even at night
-		v.State = append(v.State, hv)
-	}
+	// (home-vector dropped: the mission's current-objective bearing is the only direction
+	// now — a single arrow, not a redundant proprioceptive one. homeVectorLine is retained
+	// but unused in case we reinstate path-integration as a body sense later.)
 	if it, ok := wd.items[wd.pos]; ok { // something collectable lies underfoot
 		v.State = append(v.State, "Here on the ground lies "+it.Name+".")
 	}

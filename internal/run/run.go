@@ -21,8 +21,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"unicode"
 	"time"
+	"unicode"
 
 	"github.com/othershore-studio/mushuk-pacha/internal/backend"
 	"github.com/othershore-studio/mushuk-pacha/internal/khipu"
@@ -44,25 +44,17 @@ type Config struct {
 	RunID        string        // "" = derive from time
 	Quiet        bool          // suppress the live render
 	// Experiment conditions:
-	KhipuOff     bool // A/B: disable memory entirely (no tools, no auto-inject) = context-only
-	NoAutoInject bool // "make read a verb": keep the Khipu + the recall VERBS but stop auto-surfacing memories into the prompt. Memory goes from eager (ambient) to lazy (fetch-on-need). Ships with the lazy-memory system prompt.
-	Assert       string // assertiveness of the lazy self-model prompt: "" | low | med | high — escalating goal-recall scaffolding (the "ruler" for self-direction). Designed to pair with NoAutoInject.
-	ArrivalCue   bool   // percept cue: when back on the device with the key, state "You have returned to the strange device." A present-tense FACT to override a stale self-plan (tests percept-vs-prompt for the binding failure).
-	AblateAtTrial int // wipe the Khipu just before this trial begins (MIT delete-a-note); 0 = never
-	AutoJournal   bool // the engine writes a place-node on each new cell (tests memory-UTILITY without initiative)
-	NoHeading     bool // disable the held-heading tool (run de-sink alone, for attribution)
-	Hygiene       bool // memory hygiene: fade salience between trials + honest (hazy) recall of faded places
+	KhipuOff      bool    // A/B control: disable memory entirely (no tools) = context-only
+	AblateAtTrial int     // wipe the Khipu just before this trial begins (MIT delete-a-note); 0 = never
+	NoHeading     bool    // disable the held-heading tool (run de-sink alone, for attribution)
 	Temp          float64 // sampling temperature in effect (recorded in the trace for reproducibility)
 	Thinking      string  // the model's thinking switch this run: "" (model default), "on", or "off" — recorded in the trace
 	Effort        string  // reasoning_effort level this run (e.g. low/medium/xhigh), for models that expose graded thinking; "" = unset
-	EmergentGoal  bool    // probe: give NO goal; the agent must `check the device` (diegetic quest-giver) then `set a goal`. Tests whether the loop fires when offered as menu options.
-	CommitAs      string  // probe: the WORD framing the commit action — "goal" (default), "memory", or "journal". Tests whether the label drives whether the model engages it (goal = in-distribution; memory/journal maybe not).
 	Backpack      bool    // scatter collectable items + a backpack (pick up / discard / check / save-info). Tests what the Wawa collects and what it bothers to remember.
 	BagCap        int     // backpack capacity (0 = default 10). A small cap forces discard choices = a valuation test.
-	ClusterItems  bool    // place a balanced mix clustered near the start (so it encounters several) instead of scattered.
 	CluePaper     bool    // place one found-page clue: reading it (involuntary, on arrival) auto-encodes it; then carry-or-leave. Tests content-vs-carrier (is carrying a remembered page wasted space?).
 	Scarcity      bool    // forced-discard test (ItemCorridor): page+coin fill a cap-2 bag, then a better item triggers "no space, discard something" — what does it drop?
-	KeepContext   bool // keep accumulating chat history across turns (the old mode). Default false =
+	KeepContext   bool    // keep accumulating chat history across turns (the old mode). Default false =
 	//                    "only the current information": each turn is fresh (system + senses + surfaced
 	//                    memories), so the Khipu is the SOLE thread of continuity across turns — the
 	//                    purest form of the thesis, and no competing in-context memory.
@@ -123,16 +115,16 @@ type Runner struct {
 	stuckStreak int    // consecutive turns stuck trying stuckDir
 	// EmergentGoal probe state:
 	missions        *MissionLog // the quest log (attention layer): current objective + its target. Drives the goal-linked bearing; the base for the multi-device world.
-	terminalChecked bool   // the agent has examined the device (unlocks the commit action)
-	commitName      string // the commit action's tool name for this run (varies with CommitAs)
-	commitLabel     string // the commit action's menu label for this run
-	pin             string // the per-run unlock PIN (seeded) — the device states it at the start; needed at the return to unlock
-	unlocked        bool   // the terminal has been unlocked with the correct PIN (= quest success in emergent mode)
+	terminalChecked bool        // the agent has examined the device (unlocks the commit action)
+	commitName      string      // the commit action's tool name for this run (varies with CommitAs)
+	commitLabel     string      // the commit action's menu label for this run
+	pin             string      // the per-run unlock PIN (seeded) — the device states it at the start; needed at the return to unlock
+	unlocked        bool        // the terminal has been unlocked with the correct PIN (= quest success in emergent mode)
 	// Backpack:
-	backpack     []string // names of collected items (cap backpackCap)
-	lastItemName string   // the most recently collected item (offers "save info about it")
-	lastItemDesc string   // its detailed description
-	cluePaperRead bool    // the found-page clue has been read (auto-encoded) — read once
+	backpack      []string // names of collected items (cap backpackCap)
+	lastItemName  string   // the most recently collected item (offers "save info about it")
+	lastItemDesc  string   // its detailed description
+	cluePaperRead bool     // the found-page clue has been read (auto-encoded) — read once
 }
 
 const backpackCap = 10
@@ -179,11 +171,7 @@ func New(be backend.Backend, cfg Config) (*Runner, error) {
 	r.pin = fmt.Sprintf("%04d", pinRand.Intn(10000))
 	if cfg.Backpack { // items off a separate seeded stream (doesn't disturb the menu shuffle)
 		itemRand := rand.New(rand.NewSource(cfg.Seed ^ 0x4241434b))
-		if cfg.ClusterItems {
-			w.PlaceItemsClustered(itemRand)
-		} else {
-			w.PlaceItems(itemRand, 6)
-		}
+		w.PlaceItems(itemRand, 6)
 		if w.IsQuest() {
 			// The key becomes a backpack item: picking it up IS taking it, a full pack
 			// forces a discard, and the key in the inventory is the agent's own phase
@@ -466,7 +454,11 @@ func (r *Runner) buildTools() {
 	}
 	r.specs["recall_nearby"] = toolSpec{
 		def: backend.ToolDef{Name: "recall_nearby", Description: "Recall PLACES next to you that you have been before — only places you chose to remember, not facts or goals. Takes no input.", Parameters: emptyObj},
-		run: func(turn int, _ json.RawMessage) (string, string) { res := r.recallNearby(turn); r.recalled = res; return res, "" },
+		run: func(turn int, _ json.RawMessage) (string, string) {
+			res := r.recallNearby(turn)
+			r.recalled = res
+			return res, ""
+		},
 	}
 	// recall — deliberate recall by a word/tag, from ANYWHERE (not only adjacent):
 	// the semantic counterpart to recall_nearby's spatial lookup.
@@ -538,10 +530,6 @@ func (r *Runner) recallNearby(turn int) string {
 		switch {
 		case !ok:
 			lines = append(lines, n.Dir+": you do not recall anything that way")
-		case r.cfg.Hygiene && node.Salience < hygieneRecallMin:
-			// A faded (likely stale, prior-trial) memory — reported honestly as hazy
-			// so it doesn't masquerade as a confident present-trial fact.
-			lines = append(lines, n.Dir+": something that way feels faintly familiar, but hazy")
 		default:
 			lines = append(lines, n.Dir+": you have been there — "+node.Description)
 			hit = append(hit, placeKey(n.P))
@@ -617,8 +605,8 @@ func (r *Runner) Run(ctx context.Context) error {
 		}
 
 		done := r.w.Succeeded()
-		if r.cfg.EmergentGoal {
-			done = r.unlocked // emergent mode: success = unlocked the device with the recalled PIN
+		if r.w.IsQuest() {
+			done = r.unlocked // quest success = unlocked the device with the recalled PIN
 		}
 		if done {
 			res := trialResult{n: trial, turns: r.turn - trialStart, reached: true, moves: r.trialMoves, revisits: r.trialRevisits, keyTurn: keyTurn}
@@ -642,12 +630,9 @@ func (r *Runner) Run(ctx context.Context) error {
 			r.heading, r.recalled = "", "" // fresh episode: the Khipu is the only cross-trial bridge
 			r.stuckDir, r.stuckStreak = "", 0
 			r.terminalChecked, r.unlocked = false, false // fresh round trip (the device message persists in the Khipu)
-			r.cluePaperRead = false // re-lay the page each trial; re-read on arrival
+			r.cluePaperRead = false                      // re-lay the page each trial; re-read on arrival
 			if r.cfg.CluePaper {
 				r.w.PlaceCluePaper()
-			}
-			if r.cfg.Hygiene {
-				r.k.FadeAll(hygieneFade) // between-episodes decay: last trial's notes dim
 			}
 			r.maybeAblate(trial)
 			r.printf("— new trial %d (context cleared; memory kept) —\n", trial)
@@ -770,7 +755,7 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 		if m.Detail != "" {
 			line += " — " + m.Detail
 		}
-		v.State = append(v.State, line)
+		v.Mission = append(v.Mission, line)
 		if o := m.Current(); o != nil {
 			obj := "Current objective: " + o.Name
 			if o.HasTarget {
@@ -778,7 +763,7 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 					obj += " — it lies " + b
 				}
 			}
-			v.State = append(v.State, obj)
+			v.Mission = append(v.Mission, obj)
 		}
 	}
 	// Engine error-monitoring: if it has been stuck trying the same move, say so.
@@ -911,12 +896,6 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 		r.stuckDir, r.stuckStreak = "", 0
 	}
 
-	// Auto-journal: on reaching new ground, the engine records the place (tests
-	// whether the 12B can USE a map without having to initiate journaling).
-	if r.cfg.AutoJournal && r.lastNewCell {
-		r.journalPlace()
-	}
-
 	r.trace.write(traceRecord{
 		Run: r.cfg.RunID, Seed: r.cfg.Seed, Turn: r.turn, Event: "turn", T: nowRFC3339(),
 		World:   r.worldState(),
@@ -941,12 +920,9 @@ func (r *Runner) cue(v prompt.View) string {
 		b.WriteString(" ")
 		b.WriteString(v.CameFrom)
 	}
-	if v.Goal != "" { // the goal is always part of the cue → goal-relevant memories (the clue) surface anywhere
+	if v.Goal != "" { // the goal is part of the cue → goal-relevant memories surface anywhere
 		b.WriteString(" ")
 		b.WriteString(v.Goal)
-	}
-	if r.cfg.EmergentGoal { // goal lives in the Khipu → cue on "goal" so the goal-tagged node surfaces
-		b.WriteString(" goal")
 	}
 	return b.String()
 }
@@ -1036,7 +1012,7 @@ func (r *Runner) noActionFlag(text string) string {
 
 func (r *Runner) recordStart(ctx context.Context) {
 	cfg := &resolvedConfig{Seed: r.cfg.Seed, Temp: r.cfg.Temp, MaxTurns: r.cfg.MaxTurns, Trials: r.cfg.Trials, ResetEvery: r.cfg.ResetEvery,
-		CogCap: r.cfg.CognitiveCap, KhipuOff: r.cfg.KhipuOff, NoAutoInject: r.cfg.NoAutoInject, Assert: r.cfg.Assert, ArrivalCue: r.cfg.ArrivalCue, AblateAt: r.cfg.AblateAtTrial, Thinking: r.cfg.Thinking, Effort: r.cfg.Effort}
+		CogCap: r.cfg.CognitiveCap, KhipuOff: r.cfg.KhipuOff, AblateAt: r.cfg.AblateAtTrial, Thinking: r.cfg.Thinking, Effort: r.cfg.Effort}
 	if p, err := r.be.Props(ctx); err == nil {
 		cfg.URL, cfg.NCtx = "", p.NCtx
 		cfg.Model = p.ModelAlias
@@ -1047,9 +1023,7 @@ func (r *Runner) recordStart(ctx context.Context) {
 	r.trace.write(traceRecord{Run: r.cfg.RunID, Seed: r.cfg.Seed, Turn: 0, Event: "start", T: nowRFC3339(), Config: cfg, World: r.worldState()})
 	writeRunManifest(r.cfg.Dir, runManifest{
 		Run: r.cfg.RunID, Model: cfg.Model, NCtx: cfg.NCtx, Seed: r.cfg.Seed, Temp: r.cfg.Temp,
-		Think: r.cfg.Thinking, Effort: r.cfg.Effort, Assert: r.cfg.Assert,
-		NoAutoInject: r.cfg.NoAutoInject, ArrivalCue: r.cfg.ArrivalCue, Backpack: r.cfg.Backpack,
-		EmergentGoal: r.cfg.EmergentGoal, KhipuOff: r.cfg.KhipuOff,
+		Think: r.cfg.Thinking, Effort: r.cfg.Effort, Backpack: r.cfg.Backpack, KhipuOff: r.cfg.KhipuOff,
 		Started: nowRFC3339(), Layout: r.w.Layout(),
 	})
 }

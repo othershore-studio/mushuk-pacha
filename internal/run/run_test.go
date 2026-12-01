@@ -142,52 +142,23 @@ func TestRun_TrialsAndAblation(t *testing.T) {
 	}
 }
 
-// Auto-journal: the engine writes a place-node on each NEW cell, and revisits
-// are counted (the revisit-rate metric). Tests memory-utility without initiative.
-func TestRun_AutoJournal(t *testing.T) {
-	srv := lcpptest.NewServerScript(
-		toolSSE("a", "move", `{"direction":"east"}`),  // new cell → journaled
-		toolSSE("b", "move", `{"direction":"east"}`),  // new cell → journaled
-		toolSSE("c", "move", `{"direction":"west"}`),  // revisit
-	)
-	defer srv.Close()
-	be := backend.New(srv.URL, backend.WithHTTPClient(&http.Client{}))
-
-	dir := t.TempDir()
-	r, err := run.New(be, run.Config{Seed: 1, Trials: 1, MaxTurns: 3, AutoJournal: true, Dir: dir, Quiet: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := r.Run(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	r.Close()
-
-	khipu := readFile(t, filepath.Join(dir, "khipu.json"))
-	if strings.Count(khipu, `"place-`) < 2 {
-		t.Errorf("auto-journal should have recorded place-nodes:\n%s", khipu)
-	}
-	trace := readFile(t, filepath.Join(dir, "trace.jsonl"))
-	if !strings.Contains(trace, `"revisit_rate"`) || !strings.Contains(trace, `"revisits":1`) {
-		t.Errorf("trial should report revisit-rate with 1 revisit:\n%s", trace)
-	}
-}
-
 // recall_nearby returns, per adjacent cell, what the Khipu holds — "you have been
-// there" for a journaled neighbor, "you do not recall" otherwise (directional,
-// memory-sourced, agent-initiated). Here auto-journal fills the map as it moves.
+// there" for a remembered neighbor, "you do not recall" otherwise (directional,
+// memory-sourced, agent-initiated). The agent fills the map via remember_here now
+// (auto-journal was retired in the 3-pillar redesign).
 func TestRun_RecallNearby(t *testing.T) {
 	srv := lcpptest.NewServerScript(
-		toolSSE("1", "move", `{"direction":"east"}`),   // (1,1)→(2,1) journaled
-		toolSSE("2", "move", `{"direction":"east"}`),   // (2,1)→(3,1) journaled
-		toolSSE("3", "recall_nearby", `{}`),            // at (3,1): west journaled, east not
-		toolSSE("4", "move", `{"direction":"east"}`),   // then move (ends the turn)
+		toolSSE("1", "move", `{"direction":"east"}`),        // (1,1)→(2,1)
+		toolSSE("2", "remember_here", `{"note":"a path"}`),  // remember (2,1) (cognitive → continues)
+		toolSSE("3", "move", `{"direction":"east"}`),        // ends turn → (3,1)
+		toolSSE("4", "recall_nearby", `{}`),                 // at (3,1): west=(2,1) remembered, east not
+		toolSSE("5", "move", `{"direction":"east"}`),        // ends the turn
 	)
 	defer srv.Close()
 	be := backend.New(srv.URL, backend.WithHTTPClient(&http.Client{}))
 
 	dir := t.TempDir()
-	r, err := run.New(be, run.Config{Seed: 1, Trials: 1, MaxTurns: 4, AutoJournal: true, Dir: dir, Quiet: true})
+	r, err := run.New(be, run.Config{Seed: 1, Trials: 1, MaxTurns: 3, Dir: dir, Quiet: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,11 +184,9 @@ func TestRun_RecallNearby(t *testing.T) {
 // covered by TestRun_RecallThenMove, and TestRun_NoAutoInject covers the no-surfacing
 // default.)
 
-// "Make read a verb": with -no-auto-inject the SAME remember-then-move script that
-// surfaces in TestRun_SemanticRecallAfterMovingAway must surface NOTHING — memory
-// stops being ambient. But the recall VERBS stay offered (the only path to memory
-// now) and the self-model prompt switches to the lazy frame. The contrast between
-// this test and the one above is the whole mechanism.
+// Intentional memory (the 3-pillar default): a remember-then-move script surfaces
+// NOTHING — nothing is auto-injected ever. But the recall VERBS stay offered (the only
+// path to stored memory) and the self-model is the intentional-memory prompt.
 func TestRun_NoAutoInject(t *testing.T) {
 	note := "the far corner by the water holds the tall stone"
 	srv := lcpptest.NewServerScript(
@@ -229,7 +198,7 @@ func TestRun_NoAutoInject(t *testing.T) {
 	be := backend.New(srv.URL, backend.WithHTTPClient(&http.Client{}))
 
 	dir := t.TempDir()
-	r, err := run.New(be, run.Config{Seed: 1, Trials: 1, MaxTurns: 3, WorldTmpl: world.BigIsland, NoAutoInject: true, Dir: dir, Quiet: true})
+	r, err := run.New(be, run.Config{Seed: 1, Trials: 1, MaxTurns: 3, WorldTmpl: world.BigIsland, Dir: dir, Quiet: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,10 +235,6 @@ func TestRun_NoAutoInject(t *testing.T) {
 	// The self-model prompt is the intentional-memory one (store on sight; recall when needed).
 	if !strings.Contains(raw, "remember it, or it is gone") {
 		t.Errorf("must ship the intentional-memory system prompt")
-	}
-	trace := readFile(t, filepath.Join(dir, "trace.jsonl"))
-	if !strings.Contains(trace, `"no_auto_inject":true`) {
-		t.Errorf("start config should record no_auto_inject:\n%s", trace)
 	}
 }
 

@@ -54,9 +54,10 @@ type View struct {
 	Sights   []Sight  // what's visible around (local only)
 	CameFrom string   // the direction just arrived from; "" on the first turn
 	State    []string // body senses this turn (e.g. the energy band); neutral sentences
-	Memories []Memory // engine-cued recollections to surface
+	Mission  []string // the active mission + current objective (+ its bearing); rendered FIRST — the top of the percept
+	Memories []Memory // engine-cued recollections to surface (unused since auto-inject was removed)
 	Actions  []Action // the world-actions available this turn (order gets shuffled)
-	Goal     string   // what the Wawa is looking for (a neutral description; "" = no goal)
+	Goal     string   // what the Wawa is looking for (a neutral description; "" = no goal / mission-driven)
 }
 
 // SystemPromptMemory is the Wawa's self-model under the 3-pillar design: perceive/act,
@@ -98,6 +99,11 @@ func SystemPromptFor(khipuOff bool) string {
 func Assemble(v View, rnd *rand.Rand) string {
 	var b strings.Builder
 
+	// The mission + current objective go FIRST — the most prominent thing the Wawa reads.
+	for _, line := range v.Mission {
+		b.WriteString(line)
+		b.WriteByte('\n')
+	}
 	if v.Goal != "" {
 		b.WriteString("You are looking for: ")
 		b.WriteString(v.Goal)
