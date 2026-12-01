@@ -544,7 +544,7 @@ func TestNeutrality_TileDescriptions(t *testing.T) {
 		forbidden[w] = true
 	}
 	// Assemble a real turn and scan its full agent-facing text.
-	text := prompt.SystemPrompt + "\n" + prompt.Assemble(island(t).View(), rand.New(rand.NewSource(3)))
+	text := prompt.SystemPromptMemory + "\n" + prompt.Assemble(island(t).View(), rand.New(rand.NewSource(3)))
 	for _, word := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !unicode.IsLetter(r) }) {
 		if forbidden[word] {
 			t.Errorf("agent-facing text contains forbidden token %q:\n%s", word, text)

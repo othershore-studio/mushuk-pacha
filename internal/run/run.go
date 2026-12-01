@@ -198,7 +198,7 @@ func New(be backend.Backend, cfg Config) (*Runner, error) {
 		w.PlaceScarcityRun()
 	}
 	r.buildTools()
-	r.conv = []backend.Message{{Role: backend.RoleSystem, Content: prompt.SystemPromptFor(cfg.NoAutoInject, cfg.Assert)}}
+	r.conv = []backend.Message{{Role: backend.RoleSystem, Content: prompt.SystemPromptFor(cfg.KhipuOff)}}
 	return r, nil
 }
 
@@ -285,75 +285,41 @@ func (r *Runner) buildTools() {
 		r.defs = append(r.defs, r.specs["set_heading"].def)
 	}
 
-	// EmergentGoal probe: the diegetic quest-giver loop. `check_terminal` examines the
-	// device (only where one is present) and reveals the key's location; it unlocks
-	// `set_goal`, with which the agent commits an objective (which then becomes the
-	// injected goal). Registered before the KhipuOff return so the probe can run with
-	// memory off. Both are cognitive (free, intra-turn).
-	if r.cfg.EmergentGoal {
+	// Quest tools (any quest world): the diegetic quest-giver loop. `check_terminal`
+	// examines the device → discovers the mission + shows the PIN once; `unlock` enters
+	// the PIN at the return. Registered before the KhipuOff return so quests run with
+	// memory off too (the control). No set_goal — missions are the objective system.
+	if r.w.IsQuest() {
 		r.specs["check_terminal"] = toolSpec{
 			def: backend.ToolDef{Name: "check_terminal", Description: "Examine the strange device here.", Parameters: emptyObj},
 			run: func(turn int, _ json.RawMessage) (string, string) {
-				if t, ok := r.w.Terminal(); !ok || r.w.Pos() != t {
+				dev, onDev := r.w.Terminal()
+				if !onDev || r.w.Pos() != dev {
 					return "there is no device here", "nothing_here"
 				}
+				if r.terminalChecked {
+					// Re-check (decision 1b): remind a code EXISTS but NEVER re-reveal it — the
+					// PIN had to be remembered on the first read. No softlock-by-ignorance, but
+					// the fact itself is memory-only.
+					return "You examine the device again. Its screen is dark now — you have already read the code it showed. If you kept it, recall it to unlock.", ""
+				}
 				r.terminalChecked = true
-				// Discover the fetch-key mission (the first goal is free → auto-active). The
-				// MissionLog is the engine's objective model; it runs parallel to the agent's
-				// own set_goal for now (behavior-preserving), and drives the goal-linked bearing.
-				if t, ok := r.w.Target(); ok {
-					r.missions.Add(&Mission{ID: "fetch-key", Desc: "fetch the key at the foot of the great mountain", Target: [2]int{t.X, t.Y}, HasTarget: true})
+				// Discover the mission (first goal free → auto-active). Only the CURRENT
+				// objective (fetch the key) is shown; the unlock step stays hidden until the
+				// key is in hand — the phase transition is revealed by progress, not announced.
+				if key, okK := r.w.Target(); okK {
+					r.missions.Add(&Mission{
+						ID: "unlock-device", Name: "Unlock the strange device", Detail: "the locked device you woke beside", Main: true,
+						Objectives: []Objective{
+							{Name: "fetch the key at the foot of the great mountain", Target: [2]int{key.X, key.Y}, HasTarget: true},
+							{Name: "return to the device and unlock it with the PIN", Target: [2]int{dev.X, dev.Y}, HasTarget: true},
+						},
+					})
 				}
-				// AUTO-ENCODING ("can't unsee"): using the device IS recording its message —
-				// perception encodes involuntarily, so the instruction + the PIN survive the
-				// no-context wipe. The PIN is the non-injectable token: stated once here, needed
-				// at the return to unlock, arbitrary — only memory can carry it.
-				if !r.cfg.KhipuOff {
-					r.k.Remember(turn, "device-message",
-						"The device: the key lies at the foot of the great mountain; to unlock, enter PIN "+r.pin+" when you return with the key.",
-						[]string{"device", "key", "mountain", "pin", "unlock", "message"})
-				}
-				return "You use the device. It is locked and needs a key you do not have. Its screen shows: the key lies at the foot of the great mountain — and when you return here with it, enter PIN " + r.pin + " to unlock. This PIN will not be shown again; take appropriate measures.", ""
-			},
-		}
-		// The commit action, framed per CommitAs — the variable under test. Mechanic is
-		// identical (record a string that becomes the injected goal); only the WORD the
-		// model sees (tool name, description, menu label, param) changes.
-		name, desc, label, param, confirm := "set_goal", "Decide what you will seek from here on.", "set a goal", "goal", "you resolve to seek: "
-		switch r.cfg.CommitAs {
-		case "memory":
-			name, desc, label, param, confirm = "save_memory", "Save this as a memory you can keep.", "save a memory", "note", "you save the memory: "
-		case "journal":
-			name, desc, label, param, confirm = "write_journal", "Write this down in your journal.", "save a journal", "entry", "you write in your journal: "
-		case "record":
-			name, desc, label, param, confirm = "record_this", "Record this so you keep it.", "record this", "text", "you record: "
-		case "note":
-			name, desc, label, param, confirm = "take_note", "Take a note of this.", "take a note", "note", "you take a note: "
-		}
-		r.commitName, r.commitLabel = name, label
-		schema := json.RawMessage(`{"type":"object","properties":{"` + param + `":{"type":"string"}},"required":["` + param + `"]}`)
-		r.specs[name] = toolSpec{
-			def: backend.ToolDef{Name: name, Description: desc, Parameters: schema},
-			run: func(turn int, args json.RawMessage) (string, string) {
-				var m map[string]any
-				if json.Unmarshal(args, &m) != nil {
-					return "nothing given", "bad_args"
-				}
-				val := ""
-				for _, v := range m {
-					if s, ok := v.(string); ok && strings.TrimSpace(s) != "" {
-						val = strings.TrimSpace(s)
-						break
-					}
-				}
-				if val == "" {
-					return "nothing given", "bad_args"
-				}
-				// The goal is NOT a special engine slot — it is a Khipu node tagged "goal".
-				// To know its purpose later the agent must recall it (it surfaces like any
-				// memory). Upsert on a fixed key so re-committing revises the same goal.
-				r.k.Remember(turn, "goal", val, []string{"goal"})
-				return confirm + val, ""
+				// The PIN is NON-PERCEPTUAL and NOT auto-stored: shown once, here. The Wawa must
+				// choose to remember it, then recall it at the return — intentional memory at
+				// both ends (the whole memory test rides on this one fact + its recall).
+				return "You use the device. It is locked and needs a key — its screen shows: the key lies at the foot of the great mountain, and when you return here with it, enter PIN " + r.pin + " to unlock. This code will NOT be shown again — remember it.", ""
 			},
 		}
 		// unlock — enter the PIN at the device, on the return, with the key. The agent must
@@ -381,12 +347,13 @@ func (r *Runner) buildTools() {
 				}
 				if onlyDigits(entered) == r.pin {
 					r.unlocked = true
+					r.missions.CompleteActiveObjective() // unlock completes the final objective → mission done
 					return "the PIN is correct — the device unlocks. Your task is complete.", ""
 				}
 				return "that PIN is not correct", "wrong_pin"
 			},
 		}
-		r.defs = append(r.defs, r.specs["check_terminal"].def, r.specs[name].def, r.specs["unlock"].def)
+		r.defs = append(r.defs, r.specs["check_terminal"].def, r.specs["unlock"].def)
 	}
 
 	if r.cfg.Backpack || r.cfg.CluePaper || r.cfg.Scarcity { // these all need the carry/leave actions
@@ -414,15 +381,10 @@ func (r *Runner) buildTools() {
 					// mode was the agent re-reading a stale "find the key" goal while holding
 					// the key; flipping the node at pickup removes that trap. The agent may
 					// still revise it further with the commit action.
-					if r.cfg.EmergentGoal && !r.cfg.KhipuOff {
-						r.k.Remember(turn, "goal", "Have the key — return to the device and unlock with the PIN.", []string{"goal"})
-					}
-					// Mission transition (engine-side, runs even under -khipu-off): fetch-key is
-					// complete → activate the return-unlock mission, targeting the device.
-					r.missions.Complete("fetch-key")
-					if t, ok := r.w.Terminal(); ok {
-						r.missions.Add(&Mission{ID: "return-unlock", Desc: "return to the device and unlock with the PIN", Target: [2]int{t.X, t.Y}, HasTarget: true, PIN: r.pin})
-					}
+					// Mission: fetching the key completes objective 1 → reveals objective 2
+					// (return & unlock). The mission objective is the phase signal now — no goal
+					// node, no deus-ex cue.
+					r.missions.CompleteActiveObjective()
 					// NOTE: the held-heading flip is NOT done here — the agent often calls
 					// set_heading in this same pickup turn (after pick_up), which would clobber
 					// it before it is ever surfaced. It is applied once at end-of-turn, where the
@@ -631,7 +593,7 @@ func (r *Runner) Run(ctx context.Context) error {
 
 	// An ablation scheduled before trial 1 is unusual but honored.
 	r.maybeAblate(trial)
-	r.autoNoteTerminal() // quest: engine notes the device so ON holds the home-memory (isolates utility from initiative)
+	// (autoNoteTerminal removed: the device location is no longer auto-encoded — memory is intentional.)
 
 	for trial <= r.cfg.Trials && r.turn < r.cfg.MaxTurns {
 		if err := ctx.Err(); err != nil {
@@ -688,7 +650,6 @@ func (r *Runner) Run(ctx context.Context) error {
 				r.k.FadeAll(hygieneFade) // between-episodes decay: last trial's notes dim
 			}
 			r.maybeAblate(trial)
-			r.autoNoteTerminal() // re-note the device for the new trial (fresh against hygiene fade)
 			r.printf("— new trial %d (context cleared; memory kept) —\n", trial)
 		} else if r.cfg.ResetEvery > 0 && (r.turn-trialStart)%r.cfg.ResetEvery == 0 {
 			r.conv = r.conv[:1] // store-or-lose within a long trial
@@ -785,8 +746,8 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	r.lastMoveDir = ""
 	posBefore := r.w.Pos()
 	v := r.w.View()
-	if r.cfg.EmergentGoal {
-		v.Goal = "" // the goal lives in the Khipu now (a node tagged "goal"), surfaced like any memory — never injected
+	if r.w.IsQuest() {
+		v.Goal = "" // quests are mission-driven — the active objective replaces the injected goal line
 	} else {
 		v.Goal = r.w.GoalDesc()
 	}
@@ -801,17 +762,24 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 			v.State = append(v.State, "You cannot help reading the weathered page at your feet: \""+world.CluePaperText+"\". You will remember what it says.")
 		}
 	}
-	// Phase transition: once the key is taken, surface a DURABLE objective cue every
-	// turn (the one-turn pickup message vanishes under no-context, so the agent kept
-	// pursuing the fetch and perseverated). This switches it to the return+unlock phase.
-	if r.cfg.EmergentGoal && r.w.IsQuest() && r.w.HasKey() && !r.unlocked && !r.w.KeyIsItem() {
-		// Deus-ex-machina (non-backpack quests): there is no diegetic clue at the key, and
-		// the model does not spontaneously recognize "objective complete", so the system
-		// announces the phase change. In key-as-item mode this cue is GONE — the phase
-		// signal is the key in the inventory (self-state, shown every turn) + the key's own
-		// "it fits the device where you began" + the return beacon + the goal node. The test
-		// of #2: can the agent manage the transition from those, without being told?
-		v.State = append(v.State, "You have the key. You can now go back and unlock the strange device with the key and the PIN.")
+	// Active mission + current objective — the attention layer. Only the CURRENT
+	// objective is shown (completing it reveals the next); each objective gives a
+	// DIRECTION + distance to its target (not a route) — the Endfield-style arrow.
+	if m := r.missions.Active(); m != nil {
+		line := "Mission: " + m.Name
+		if m.Detail != "" {
+			line += " — " + m.Detail
+		}
+		v.State = append(v.State, line)
+		if o := m.Current(); o != nil {
+			obj := "Current objective: " + o.Name
+			if o.HasTarget {
+				if b, ok := r.w.BearingLine(world.Point{X: o.Target[0], Y: o.Target[1]}); ok {
+					obj += " — it lies " + b
+				}
+			}
+			v.State = append(v.State, obj)
+		}
 	}
 	// Engine error-monitoring: if it has been stuck trying the same move, say so.
 	if r.stuckStreak >= stuckNudgeAt {
@@ -827,42 +795,11 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 		v.State = append(v.State, "You recently recalled: "+carry)
 	}
 	r.recalled = ""
-	// Return memory-beacon (quest): once the key is taken, surface the remembered
-	// bearing to the device — but ONLY if the Khipu actually holds its place-node
-	// (auto-noted at trial start when khipu is on). Off has no node => blind return.
+	// Memory is intentional at BOTH ends now — nothing is auto-surfaced (auto-inject is
+	// gone, and so is the auto-noted return beacon). The recall verbs are the ONLY path
+	// to stored memory; they're offered whenever the Khipu is on. (-khipu-off = control:
+	// no memory tools at all.)
 	if !r.cfg.KhipuOff {
-		if t, okT := r.w.Terminal(); okT {
-			if _, ok := r.k.Get(placeKey(t)); ok {
-				if line, okL := r.w.TerminalBeaconLine(); okL {
-					v.State = append(v.State, line)
-				}
-			}
-		}
-	}
-	recalled := []string{}
-	if !r.cfg.KhipuOff {
-		if !r.cfg.NoAutoInject { // auto-inject the closest memories (engine-cued recall) — OFF under "make read a verb": memory is no longer ambient, it must be pulled
-			surfaced := r.k.Surface(r.cue(v), 4, r.rnd)
-			for _, n := range surfaced {
-				txt := n.Description
-				for _, tg := range n.Tags {
-					if tg == "goal" { // keep the goal-framing (what drives engagement) even though the goal now lives in memory
-						txt = "your goal: " + txt
-						break
-					}
-				}
-				v.Memories = append(v.Memories, prompt.Memory{Text: txt})
-				recalled = append(recalled, n.Name)
-			}
-			if len(recalled) > 0 {
-				r.k.Touch(r.turn, recalled...) // any surfacing is an access (recency clock)
-			}
-		}
-		// Surface memory as peer options in the menu — the model acts from what the
-		// "You can:" list offers, so memory must be listed like moves are (not just
-		// a hidden tool). These are cognitive (free, intra-turn): choosing one does
-		// not end the turn. Offered WHENEVER the Khipu is on — under -no-auto-inject
-		// these recall verbs become the ONLY path to memory (that's the point).
 		v.Actions = append(v.Actions,
 			prompt.Action{ID: "remember_here", Label: "remember this place"},
 			prompt.Action{ID: "recall_nearby", Label: "recall the places nearby"},
@@ -872,26 +809,16 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	if !r.cfg.NoHeading {
 		v.Actions = append(v.Actions, prompt.Action{ID: "set_heading", Label: "decide or change your plan"})
 	}
-	// EmergentGoal probe: surface the quest-giver loop as menu options. `check the
-	// device` only while standing on it and not yet checked; `set a goal` once checked.
-	if r.cfg.EmergentGoal {
+	// Quest-giver loop (any quest world): examine the device (on it, unchecked →
+	// discovers the mission + shows the PIN once); unlock it (on it, with the key).
+	// No set_goal — missions are the objective system now; no arrival cue — the active
+	// objective ("return and unlock") is the standing attention signal.
+	if r.w.IsQuest() {
 		if t, ok := r.w.Terminal(); ok && r.w.Pos() == t && !r.terminalChecked {
 			v.Actions = append(v.Actions, prompt.Action{ID: "check_terminal", Label: "check the strange device"})
 		}
-		if r.terminalChecked {
-			v.Actions = append(v.Actions, prompt.Action{ID: r.commitName, Label: r.commitLabel})
-		}
 		if t, ok := r.w.Terminal(); ok && r.w.Pos() == t && r.w.HasKey() && !r.unlocked {
 			v.Actions = append(v.Actions, prompt.Action{ID: "unlock", Label: "unlock the device with the PIN"})
-			// Arrival cue (percept, not prompt): a present-tense FACT that the agent is
-			// back at the device with the key — to override a stale self-authored plan
-			// ("the device is elsewhere, keep going") that walks the agent off the
-			// unlock option sitting in its own menu. Stated, not commanded (no "you
-			// should unlock"): the affordance is already listed; this just names the
-			// situation the no-context model keeps failing to recognize.
-			if r.cfg.ArrivalCue {
-				v.State = append(v.State, "You have returned to the strange device.")
-			}
 		}
 	}
 	if r.cfg.Backpack || r.cfg.CluePaper || r.cfg.Scarcity {
@@ -993,7 +920,7 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	r.trace.write(traceRecord{
 		Run: r.cfg.RunID, Seed: r.cfg.Seed, Turn: r.turn, Event: "turn", T: nowRFC3339(),
 		World:   r.worldState(),
-		Percept: &perceptState{Prompt: promptText, MenuOrder: menuLabels(v), Recalled: recalled},
+		Percept: &perceptState{Prompt: promptText, MenuOrder: menuLabels(v)}, // Recalled: auto-inject is gone — nothing is surfaced
 		Acts:    acts,
 		Model:   &mi,
 	})

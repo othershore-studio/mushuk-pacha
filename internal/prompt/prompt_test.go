@@ -168,50 +168,35 @@ func TestNeutrality_NoForbiddenTokens(t *testing.T) {
 			}
 		}
 	}
-	check("SystemPrompt", prompt.SystemPrompt)
+	check("SystemPromptMemory", prompt.SystemPromptMemory)
+	check("SystemPromptNoMemory", prompt.SystemPromptNoMemory)
 	// Check the assembled turn prompt over several shuffles.
 	for seed := int64(0); seed < 10; seed++ {
 		check("Assemble", prompt.Assemble(neutralView(), rng(seed)))
 	}
 }
 
-// The memory regime selects the self-model, and the assertiveness dial grades the
-// lazy prompt (escalating goal-recall scaffolding) without touching the ambient one.
+// The memory regime selects the self-model: the intentional-memory prompt by default,
+// the no-memory control under -khipu-off.
 func TestSystemPromptFor(t *testing.T) {
-	// No assert: ambient vs lazy, keyed on auto-inject.
-	if prompt.SystemPromptFor(false, "") != prompt.SystemPrompt {
-		t.Errorf("ambient regime should return SystemPrompt")
+	if prompt.SystemPromptFor(false) != prompt.SystemPromptMemory {
+		t.Errorf("default regime should return the intentional-memory prompt")
 	}
-	if prompt.SystemPromptFor(true, "") != prompt.SystemPromptLazyMemory {
-		t.Errorf("lazy regime (no assert) should return SystemPromptLazyMemory")
+	if prompt.SystemPromptFor(true) != prompt.SystemPromptNoMemory {
+		t.Errorf("-khipu-off should return the no-memory prompt")
 	}
-	// Assert levels select the graded lazy prompts, and imply the lazy frame even
-	// with auto-inject nominally on (externalizing a recall routine only makes sense
-	// when memory isn't ambient).
-	for _, tc := range []struct {
-		level string
-		want  string
-	}{
-		{"low", prompt.SystemPromptLazyAssertLow},
-		{"med", prompt.SystemPromptLazyAssertMed},
-		{"high", prompt.SystemPromptLazyAssertHigh},
-	} {
-		if prompt.SystemPromptFor(false, tc.level) != tc.want || prompt.SystemPromptFor(true, tc.level) != tc.want {
-			t.Errorf("assert=%q should select its graded prompt in either regime", tc.level)
+	// The memory prompt must actually tell the model to store + recall deliberately; the
+	// no-memory control must NOT promise remembering (no memory tools exist there).
+	if !strings.Contains(prompt.SystemPromptMemory, "remember it") || !strings.Contains(prompt.SystemPromptMemory, "recall it") {
+		t.Errorf("the memory prompt must instruct deliberate store + recall")
+	}
+	if strings.Contains(prompt.SystemPromptNoMemory, "remember it") || strings.Contains(prompt.SystemPromptNoMemory, "recall it") {
+		t.Errorf("the no-memory prompt must not promise remembering")
+	}
+	// Both state the fresh-moment frame.
+	for _, p := range []string{prompt.SystemPromptMemory, prompt.SystemPromptNoMemory} {
+		if !strings.Contains(p, "Each moment stands alone") {
+			t.Errorf("every self-model should state the fresh-moment frame")
 		}
-		// Every lazy prompt keeps the shared "each turn stands alone" head; the ambient
-		// one must not (it would contradict auto-inject).
-		if !strings.Contains(tc.want, "Each turn stands alone") {
-			t.Errorf("assert=%q prompt should keep the lazy head", tc.level)
-		}
-	}
-	if strings.Contains(prompt.SystemPrompt, "Each turn stands alone") {
-		t.Errorf("ambient SystemPrompt must not carry the lazy 'stands alone' framing")
-	}
-	// The dial escalates in length: off < low < med < high (more scaffold = more text).
-	off, lo := len(prompt.SystemPromptLazyMemory), len(prompt.SystemPromptLazyAssertLow)
-	me, hi := len(prompt.SystemPromptLazyAssertMed), len(prompt.SystemPromptLazyAssertHigh)
-	if !(off < lo && lo < me && me < hi) {
-		t.Errorf("assert levels should escalate in length: off=%d low=%d med=%d high=%d", off, lo, me, hi)
 	}
 }

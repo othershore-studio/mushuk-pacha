@@ -561,6 +561,19 @@ func (wd *World) TerminalBeaconLine() (string, bool) {
 	return line + ".", true
 }
 
+// BearingLine renders direction + rough distance from the Wawa to any cell — the
+// mission-objective "arrow" (Endfield-style: a bearing and a distance, never a route).
+// Returns e.g. "to the north-west, far off (about 14 away)". ok is false when the Wawa
+// is standing on the cell (arrived).
+func (wd *World) BearingLine(target Point) (string, bool) {
+	if wd.pos == target {
+		return "", false
+	}
+	d := manhattan(wd.pos, target)
+	return "to the " + compassTo(wd.pos, target) + ", " + beaconBand(d) +
+		" (about " + strconv.Itoa(coarseDist(d)) + " away)", true
+}
+
 // snapshotBeacons records the Wawa's current Chebyshev distance to each beacon.
 // Called at the top of each Apply; the next View compares against it for the trend.
 func (wd *World) snapshotBeacons() {

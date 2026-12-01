@@ -59,65 +59,36 @@ type View struct {
 	Goal     string   // what the Wawa is looking for (a neutral description; "" = no goal)
 }
 
-// SystemPrompt is the Wawa's fixed, minimal, neutral body/identity frame (v1):
-// it states the interface — perceive, act, remember — and NO identity (no name,
-// age, role, or gendered language). Any identity is self-authored in memory and
-// never set here; body-development is a later, studied phase.
-const SystemPrompt = "You perceive your surroundings and act within them.\n" +
+// SystemPromptMemory is the Wawa's self-model under the 3-pillar design: perceive/act,
+// NO identity (self-authored in memory, never set here), and — the core — an accurate,
+// strongly-encouraging account of how its memory works. Nothing is auto-surfaced: each
+// moment is fresh; only the senses, the current objective, and the backpack are before
+// it; and anything it will need later (a code, a place, a fact) must be deliberately
+// stored on sight and deliberately recalled when needed. This prompt is the main lever
+// for memory use (the tool descriptions are the other half); re-sent every turn, so
+// kept terse.
+//
+// ⚠ UNDER REVIEW — wording to be finalized with Daniel before any run.
+const SystemPromptMemory = "You perceive your surroundings and act within them.\n" +
 	"Each turn you are told what is around you, and you choose one action.\n" +
-	"You can keep notes and recall them later; what you do not keep, you may lose."
+	"Each moment stands alone. Nothing carries from turn to turn except what you have saved — only your senses, your current objective, and your backpack are before you now.\n" +
+	"Your memory is not shown to you. The instant you learn something you will need later — a code, a place, a fact — remember it, or it is gone. When you need something you learned before, recall it; it will not appear on its own.\n" +
+	"When you are unsure, recall before you act."
 
-// lazyHead is the constant frame shared by every lazy (-no-auto-inject) self-model:
-// perceive/act, plus the two truths of no-context — each turn stands alone, and only
-// what was saved carries forward. Framed as agency/continuity, not deficit. The
-// assertiveness dial varies only the TAIL (the recall routine) below.
-const lazyHead = "You perceive your surroundings and act within them.\n" +
+// SystemPromptNoMemory is the -khipu-off control: no memory tools exist, so the prompt
+// makes no promise about remembering (that would be a contradiction the model resolves
+// by believing its eyes).
+const SystemPromptNoMemory = "You perceive your surroundings and act within them.\n" +
 	"Each turn you are told what is around you, and you choose one action.\n" +
-	"Each turn stands alone: only what you have saved stays with you, so keep what matters.\n"
+	"Each moment stands alone; only your senses, your current objective, and your backpack are before you."
 
-// SystemPromptLazyMemory is the ACCURATE self-model for -no-auto-inject mode (assert
-// "off"): memory is NOT ambient, so recall is an act. MUST ship with auto-inject OFF:
-// promising "recall it when you need it" while still auto-injecting is a contradiction
-// the model resolves by believing its eyes.
-const SystemPromptLazyMemory = lazyHead +
-	"What you remember is not before you — recall it when you need it."
-
-// The assertiveness-graded tails — the "make read a verb" dial. Each escalates how
-// much of the goal-recall ROUTINE is externalized in the prompt (the metacognition a
-// low-active model can't generate for itself). Terse: re-sent every turn under
-// no-context, so every token is rent. The LEVEL a model needs to succeed is a measure
-// of its self-direction deficit — a ruler, not a universal crank (cranking everyone to
-// high is teaching to the test, and over-assertiveness risks a recall doom-loop).
-const (
-	// low: a nudge to orient before acting. ("goal" matches the `goal` node + set_goal.)
-	SystemPromptLazyAssertLow = lazyHead +
-		"What you remember is not before you. Before you choose, bring your goal to mind."
-	// med: the routine spelled out — recall goal + heading, then act.
-	SystemPromptLazyAssertMed = lazyHead +
-		"What you remember is not before you. Each turn, first recall your goal and where you were headed, then act toward it."
-	// high: the routine made an explicit procedure, in the system's own noun ("goal").
-	SystemPromptLazyAssertHigh = lazyHead +
-		"What you remember is not before you. You are in the middle of a goal. Each turn: first recall your goal and your plan, then choose the one action that advances it."
-)
-
-// SystemPromptFor returns the self-model matching the memory regime. An assert level
-// (low|med|high) selects the assertiveness-graded lazy prompt — it implies the lazy
-// self-model, since externalizing a recall routine only makes sense when memory is
-// NOT ambient (so pair -assert with -no-auto-inject). With no assert: the plain lazy
-// frame when auto-inject is off, the ambient frame otherwise.
-func SystemPromptFor(noAutoInject bool, assert string) string {
-	switch assert {
-	case "low":
-		return SystemPromptLazyAssertLow
-	case "med":
-		return SystemPromptLazyAssertMed
-	case "high":
-		return SystemPromptLazyAssertHigh
+// SystemPromptFor returns the self-model for the memory regime: the no-memory control
+// under -khipu-off, else the intentional-memory self-model.
+func SystemPromptFor(khipuOff bool) string {
+	if khipuOff {
+		return SystemPromptNoMemory
 	}
-	if noAutoInject {
-		return SystemPromptLazyMemory
-	}
-	return SystemPrompt
+	return SystemPromptMemory
 }
 
 // Assemble builds the per-turn prompt the Wawa reads. The action menu is shuffled

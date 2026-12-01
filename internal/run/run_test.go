@@ -208,44 +208,10 @@ func TestRun_RecallNearby(t *testing.T) {
 // The retrieval fix: a recorded note resurfaces by MEANING (content tags +
 // goal-in-cue), not only when adjacent to where it was stored. Here the Wawa
 // records a goal-relevant note, then moves away — and it still "comes to mind".
-func TestRun_SemanticRecallAfterMovingAway(t *testing.T) {
-	note := "the far corner by the water holds the tall stone"
-	srv := lcpptest.NewServerScript(
-		toolSSE("1", "remember_here", `{"note":"`+note+`"}`), // cognitive → turn continues
-		toolSSE("2", "move", `{"direction":"east"}`),         // ends turn 1 (now at 2,1)
-		toolSSE("3", "move", `{"direction":"east"}`),         // turn 2 (away from where it stored)
-	)
-	defer srv.Close()
-	be := backend.New(srv.URL, backend.WithHTTPClient(&http.Client{}))
-
-	dir := t.TempDir()
-	r, err := run.New(be, run.Config{Seed: 1, Trials: 1, MaxTurns: 3, WorldTmpl: world.BigIsland, Dir: dir, Quiet: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := r.Run(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	r.Close()
-
-	// In a turn AFTER it was stored, the note surfaces in the prompt ("Comes to mind").
-	var surfacedLater bool
-	for _, ln := range strings.Split(strings.TrimSpace(readFile(t, filepath.Join(dir, "trace.jsonl"))), "\n") {
-		var rec struct {
-			Turn    int `json:"turn"`
-			Percept *struct {
-				Prompt string `json:"prompt"`
-			} `json:"percept"`
-		}
-		_ = json.Unmarshal([]byte(ln), &rec)
-		if rec.Turn >= 1 && rec.Percept != nil && strings.Contains(rec.Percept.Prompt, "Comes to mind") && strings.Contains(rec.Percept.Prompt, "water holds the tall stone") {
-			surfacedLater = true
-		}
-	}
-	if !surfacedLater {
-		t.Error("a goal-relevant note should resurface by meaning after moving away (content tags + goal cue)")
-	}
-}
+// (Removed: TestRun_SemanticRecallAfterMovingAway tested auto-inject surfacing, which
+// the 3-pillar redesign deleted — memory is intentional now; deliberate recall is
+// covered by TestRun_RecallThenMove, and TestRun_NoAutoInject covers the no-surfacing
+// default.)
 
 // "Make read a verb": with -no-auto-inject the SAME remember-then-move script that
 // surfaces in TestRun_SemanticRecallAfterMovingAway must surface NOTHING — memory
@@ -297,9 +263,9 @@ func TestRun_NoAutoInject(t *testing.T) {
 	if !strings.Contains(raw, `"recall"`) {
 		t.Errorf("no-auto-inject must still offer the recall verb:\n%s", raw)
 	}
-	// The self-model prompt matches the lazy regime (recall is an act; context resets).
-	if !strings.Contains(raw, "recall it when you need it") {
-		t.Errorf("no-auto-inject must ship the lazy-memory system prompt")
+	// The self-model prompt is the intentional-memory one (store on sight; recall when needed).
+	if !strings.Contains(raw, "remember it, or it is gone") {
+		t.Errorf("must ship the intentional-memory system prompt")
 	}
 	trace := readFile(t, filepath.Join(dir, "trace.jsonl"))
 	if !strings.Contains(trace, `"no_auto_inject":true`) {

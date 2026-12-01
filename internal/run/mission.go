@@ -4,33 +4,63 @@
 
 package run
 
-// Mission is one objective the Wawa has DISCOVERED — the attention/quest-log layer,
-// deliberately NOT a memory test. Humans get a quest log too; remembering your task
-// list was never the hard part. What the Wawa must still carry in actual memory is
-// the non-perceptual knowledge a mission needs (a device's PIN), not the mission's
-// existence or its direction.
-//
-// A mission carries a Target location so the engine can render a goal-linked bearing
-// to it (the Endfield pattern: the arrow points at the CURRENT mission — generalizing
-// the existing TerminalBeaconLine). PIN is the device's code: held here only so the
-// engine can check an unlock; it is NEVER surfaced to the agent except once, at the
-// moment of discovery (check_terminal) — thereafter it lives only in memory.
+// The mission/objective layer — the quest log (attention), deliberately NOT a memory
+// test (humans get a quest log too; remembering the task list was never the hard part).
+// It gives the Wawa its current objective and a DIRECTION to it; what it must actually
+// hold in memory is the non-perceptual knowledge a mission needs (a PIN), never the
+// mission's existence or its bearing. Modelled on a modern RPG (Arknights: Endfield):
+// one active mission, a queue behind it, only the CURRENT objective revealed.
+
+// Objective is one step of a mission. Target drives the direction+distance shown; the
+// full objective list is hidden — only the first not-done one (Current) is ever shown,
+// so completing a step REVEALS the next (the phase transition is diegetic).
+type Objective struct {
+	Name      string // agent-facing: "fetch the key at the foot of the great mountain"
+	Target    [2]int // cell the direction/distance point at
+	HasTarget bool
+	Done      bool
+}
+
+// Mission is a container of ordered objectives. Main missions auto-chain (the next
+// main activates when one completes); side missions never auto-activate (the Wawa
+// picks). The whole mission (its later objectives) is not revealed until reached.
 type Mission struct {
-	ID        string          // stable key, e.g. "device-1"
-	Desc      string          // agent-facing objective text ("return to the device and unlock it with the PIN")
-	Target    [2]int          // location to navigate to (for the goal-linked bearing)
-	HasTarget bool            // false = no fixed target yet (e.g. "find the key" follows a visible beacon)
-	Status    MissionStatus
-	PIN       string          // the device's code (engine-side; shown to the agent only once, at discovery)
+	ID         string
+	Name       string // "Unlock the strange device"
+	Detail     string // one-line flavor/context
+	Main       bool   // main (auto-chains) vs side (picked)
+	Status     MissionStatus
+	Objectives []Objective
+}
+
+// Current returns the first not-done objective, or nil if the mission is complete.
+func (m *Mission) Current() *Objective {
+	for i := range m.Objectives {
+		if !m.Objectives[i].Done {
+			return &m.Objectives[i]
+		}
+	}
+	return nil
+}
+
+// completeCurrent marks the current objective done; reports whether that finished the
+// mission (no objectives left).
+func (m *Mission) completeCurrent() (missionDone bool) {
+	o := m.Current()
+	if o == nil {
+		return true
+	}
+	o.Done = true
+	return m.Current() == nil
 }
 
 // MissionStatus is where a mission sits in the log.
 type MissionStatus int
 
 const (
-	Pending MissionStatus = iota // discovered, not the current focus
-	ActiveMission                // the one the Wawa is pursuing now (at most one); drives the bearing
-	DoneMission                  // completed
+	Pending       MissionStatus = iota // discovered, not the current focus
+	ActiveMission                      // the one being pursued now (at most one); drives the bearing
+	DoneMission                        // completed
 )
 
 func (s MissionStatus) String() string {
@@ -44,22 +74,17 @@ func (s MissionStatus) String() string {
 	}
 }
 
-// MissionLog is the Wawa's quest log: an ordered list of discovered missions with at
-// most one active. The FIRST mission discovered is activated automatically ("the first
-// goal is free"); later discoveries land as Pending, and the agent chooses whether to
-// make one active. The agent can break or switch the active mission freely — exactly
-// one is current, and it alone sets the direction.
+// MissionLog is the quest log: an ordered list with at most one active mission. The
+// first discovered mission is auto-activated ("the first goal is free"); later ones
+// land Pending.
 type MissionLog struct {
 	missions []*Mission
 }
 
-// NewMissionLog returns an empty log.
 func NewMissionLog() *MissionLog { return &MissionLog{} }
 
-// Add appends a newly discovered mission (as Pending) and returns it. If no mission is
-// active yet, the new one is auto-activated — the first discovered goal is free; the
-// Wawa doesn't have to pick it. A duplicate ID is ignored (returns the existing one),
-// so re-examining the same device doesn't spawn a second copy.
+// Add appends a newly discovered mission (Pending) and returns it; a duplicate ID is
+// ignored (returns the existing). If nothing is active yet, the new one auto-activates.
 func (l *MissionLog) Add(m *Mission) *Mission {
 	if existing := l.Get(m.ID); existing != nil {
 		return existing
@@ -72,8 +97,8 @@ func (l *MissionLog) Add(m *Mission) *Mission {
 	return m
 }
 
-// Activate makes the named mission the current one, demoting any other active mission
-// back to Pending. A Done mission cannot be re-activated. Reports whether it happened.
+// Activate makes the named mission current, demoting any other active one to Pending.
+// A done mission cannot be re-activated. Reports whether it happened.
 func (l *MissionLog) Activate(id string) bool {
 	m := l.Get(id)
 	if m == nil || m.Status == DoneMission {
@@ -88,19 +113,29 @@ func (l *MissionLog) Activate(id string) bool {
 	return true
 }
 
-// Complete marks the named mission done. If it was the active one, no mission becomes
-// active automatically — the Wawa (or the caller sequencing a quest) chooses what to
-// pursue next. Reports whether it happened.
-func (l *MissionLog) Complete(id string) bool {
-	m := l.Get(id)
-	if m == nil || m.Status == DoneMission {
-		return false
+// CompleteActiveObjective advances the active mission by one objective. If that was
+// the last, the mission is marked Done and the next MAIN pending mission auto-activates
+// (sidequests never auto-activate — the caller prompts the Wawa to pick). Returns
+// whether the mission finished and the mission (if any) now active.
+func (l *MissionLog) CompleteActiveObjective() (missionDone bool, nowActive *Mission) {
+	m := l.Active()
+	if m == nil {
+		return false, nil
+	}
+	if !m.completeCurrent() {
+		return false, m // mission continues; the next objective is now Current
 	}
 	m.Status = DoneMission
-	return true
+	for _, o := range l.missions {
+		if o.Status == Pending && o.Main {
+			o.Status = ActiveMission
+			return true, o
+		}
+	}
+	return true, nil // mission done, no main pending → caller may prompt to pick a side mission
 }
 
-// Active returns the current mission, or nil if none is active.
+// Active returns the current mission, or nil.
 func (l *MissionLog) Active() *Mission {
 	for _, m := range l.missions {
 		if m.Status == ActiveMission {
@@ -121,7 +156,7 @@ func (l *MissionLog) Get(id string) *Mission {
 }
 
 // Pending, Done, and All return snapshots by status (All in discovery order). The
-// returned slices are fresh; the *Mission values are shared (read-only for callers).
+// slices are fresh; the *Mission values are shared (read-only for callers).
 func (l *MissionLog) Pending() []*Mission { return l.filter(Pending) }
 func (l *MissionLog) Done() []*Mission    { return l.filter(DoneMission) }
 
