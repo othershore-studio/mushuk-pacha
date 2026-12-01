@@ -128,9 +128,10 @@ type Runner struct {
 	lastItemDesc  string   // its detailed description
 	cluePaperRead bool     // the found-page clue has been read (auto-encoded) — read once
 	// Expressive axis (the spirit resource — see runbooks/mushuk-pacha-photo.md §4):
-	spirit       float64 // 0–100; restored by expressive acts (Photo), drained by drift + monotony
-	prevAction   string  // the previous turn's ENDING action (for the monotony penalty)
-	repeatStreak int     // consecutive turns whose ending action repeated (capped drain)
+	spirit        float64 // 0–100; restored by expressive acts (Photo), drained by drift + monotony
+	prevAction    string  // the previous turn's ENDING action (for the monotony penalty)
+	repeatStreak  int     // consecutive turns whose ending action repeated (capped drain)
+	selfPortrayed bool    // a self-portrait has been taken this run (the mirror is a ONE-SHOT; then it's just a place to remember)
 }
 
 const backpackCap = 10
@@ -549,6 +550,7 @@ func (r *Runner) buildTools() {
 				return "the reflection is unclear", "bad_args"
 			}
 			r.k.Remember(turn, fmt.Sprintf("self-t%d", turn), strings.TrimSpace(a.Description), []string{"self", "mirror", "photo"})
+			r.selfPortrayed = true // one-shot: the act is offered once, then the mirror is just a place to remember
 			return "you gaze at your reflection, and fix what you see in memory", ""
 		},
 	}
@@ -964,7 +966,11 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 		if r.w.Pos() == m {
 			v.State = append(v.State, "A mirror stands here, still and clear.")
 			if !r.cfg.KhipuOff {
-				v.Actions = append(v.Actions, prompt.Action{ID: "look_in_mirror", Label: "look at yourself in the mirror"})
+				if !r.selfPortrayed { // one-shot self-portrait — a landmark act, offered once
+					v.Actions = append(v.Actions, prompt.Action{ID: "look_in_mirror", Label: "look at yourself in the mirror"})
+				} else { // already seen yourself → the mirror is now just a place; encourage remembering it
+					v.State = append(v.State, "You have already seen your reflection here. You could remember this place, to find the mirror again.")
+				}
 			}
 		} else if b, ok2 := r.w.BearingLine(world.Point{X: m.X, Y: m.Y}); ok2 {
 			v.State = append(v.State, "A mirror catches the light "+b+".")
