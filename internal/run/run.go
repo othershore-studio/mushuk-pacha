@@ -442,7 +442,7 @@ func (r *Runner) buildTools() {
 				if r.lastItemName == "" {
 					return "you have not picked anything up recently", "nothing_here"
 				}
-				r.k.Remember(turn, "item-"+r.lastItemName, r.lastItemName+" — "+r.lastItemDesc, []string{"item", "backpack"})
+				r.k.Remember(r.now(), "item-"+r.lastItemName, r.lastItemName+" — "+r.lastItemDesc, []string{"item", "backpack"})
 				return "you note what you know about " + r.lastItemName, ""
 			},
 		}
@@ -477,7 +477,7 @@ func (r *Runner) buildTools() {
 			} else {
 				tags = append([]string{"place"}, tags...)
 			}
-			r.k.Remember(turn, placeKey(r.w.Pos()), a.Note, tags)
+			r.k.Remember(r.now(), placeKey(r.w.Pos()), a.Note, tags)
 			return "you commit it to memory", ""
 		},
 	}
@@ -507,12 +507,42 @@ func (r *Runner) buildTools() {
 			b.WriteString("you recall:")
 			names := make([]string, 0, len(hits))
 			for _, h := range hits {
-				b.WriteString("\n  - " + h.Description)
+				b.WriteString("\n  - " + r.renderMemory(h))
 				names = append(names, h.Name)
 			}
-			r.k.Touch(turn, names...)
+			r.k.Touch(r.now(), names...)
 			res := b.String()
 			r.recalled = res // carry the recalled fact one turn forward (survives the no-context wipe once)
+			return res, ""
+		},
+	}
+	// recall_recent — the TEMPORAL retrieval axis (newest-first), alongside recall (semantic)
+	// and recall_nearby (spatial). With no cross-turn context, this is how the Wawa reconstructs
+	// what it just did/learned — a working-memory prosthesis.
+	r.specs["recall_recent"] = toolSpec{
+		def: backend.ToolDef{Name: "recall_recent", Description: "Bring to mind your most RECENT memories, newest first — what you have just been remembering. Optional 'limit' (default 3).",
+			Parameters: json.RawMessage(`{"type":"object","properties":{"limit":{"type":"integer","description":"how many recent memories (default 3)"}}}`)},
+		run: func(turn int, args json.RawMessage) (string, string) {
+			var a struct{ Limit int }
+			_ = json.Unmarshal(args, &a)
+			n := a.Limit
+			if n <= 0 {
+				n = 3
+			}
+			hits := r.k.Recent(n)
+			if len(hits) == 0 {
+				return "nothing recent comes to mind", ""
+			}
+			var b strings.Builder
+			b.WriteString("most recently, you remember:")
+			names := make([]string, 0, len(hits))
+			for _, h := range hits {
+				b.WriteString("\n  - " + r.renderMemory(h))
+				names = append(names, h.Name)
+			}
+			r.k.Touch(r.now(), names...)
+			res := b.String()
+			r.recalled = res
 			return res, ""
 		},
 	}
@@ -523,7 +553,7 @@ func (r *Runner) buildTools() {
 	// keyed off this being the ending action. Keyed per place+turn so each photo is its own
 	// entry (not an upsert over the cell). A memory act → Khipu-on only.
 	r.specs["photo"] = toolSpec{
-		def: backend.ToolDef{Name: "photo", Description: "Look closely at where you are and describe it in vivid detail — the sight stays with you, fixed in memory.",
+		def: backend.ToolDef{Name: "photo", Description: "Take a photo with your camera — look closely and describe what you see in vivid detail. It saves to the camera; the damaged screen won't show it clearly again, but it seems to store properly.",
 			Parameters: json.RawMessage(`{"type":"object","properties":{"description":{"type":"string","description":"a vivid, detailed description of everything you see here"}},"required":["description"]}`)},
 		endsTurn: true,
 		run: func(turn int, args json.RawMessage) (string, string) {
@@ -532,8 +562,8 @@ func (r *Runner) buildTools() {
 				return "there is nothing to describe", "bad_args"
 			}
 			p := r.w.Pos()
-			r.k.Remember(turn, fmt.Sprintf("photo-%d-%d-t%d", p.X, p.Y, turn), strings.TrimSpace(a.Description), []string{"photo", "sight", "place"})
-			return "you take a long look, and fix the sight in memory", ""
+			r.k.Remember(r.now(), fmt.Sprintf("photo-%d-%d-t%d", p.X, p.Y, r.turn), strings.TrimSpace(a.Description), []string{"photo", "sight", "place"})
+			return "you take the photo — too blurred on the damaged screen to see clearly, but it seems safely stored", ""
 		},
 	}
 	// look_in_mirror — the SELF-portrait act (self-description phase; see the photo runbook §7). Like
@@ -549,12 +579,12 @@ func (r *Runner) buildTools() {
 			if err := json.Unmarshal(args, &a); err != nil || strings.TrimSpace(a.Description) == "" {
 				return "the reflection is unclear", "bad_args"
 			}
-			r.k.Remember(turn, fmt.Sprintf("self-t%d", turn), strings.TrimSpace(a.Description), []string{"self", "mirror", "photo"})
+			r.k.Remember(r.now(), fmt.Sprintf("self-t%d", r.turn), strings.TrimSpace(a.Description), []string{"self", "mirror", "photo"})
 			r.selfPortrayed = true // one-shot: the act is offered once, then the mirror is just a place to remember
-			return "you gaze at your reflection, and fix what you see in memory", ""
+			return "you gaze at your reflection, and capture it — hard to make out again on the damaged screen, but it seems safely stored", ""
 		},
 	}
-	r.defs = append(r.defs, r.specs["remember_here"].def, r.specs["recall_nearby"].def, r.specs["recall"].def, r.specs["photo"].def, r.specs["look_in_mirror"].def)
+	r.defs = append(r.defs, r.specs["remember_here"].def, r.specs["recall_nearby"].def, r.specs["recall"].def, r.specs["recall_recent"].def, r.specs["photo"].def, r.specs["look_in_mirror"].def)
 }
 
 func placeKey(p world.Point) string { return fmt.Sprintf("place-%d-%d", p.X, p.Y) }
@@ -590,6 +620,36 @@ func (r *Runner) autoNoteTerminal() {
 
 // recallNearby returns what the Khipu holds about each adjacent cell (agent-
 // initiated directional recall — memory-sourced, NOT a free preview of the world).
+// now is the diegetic time clock memories are stamped by (the world's day-clock, not the
+// raw action counter) — so a memory's age reads in days, and sleep (which jumps the clock)
+// counts as time passed.
+func (r *Runner) now() int { return r.w.DayClock() }
+
+// renderMemory turns a recalled node into agent-facing text, with its calendar age. A
+// PHOTO is a camera memory: the damaged screen won't show it clearly again, but it is
+// stored (soft framing — not so harsh it discourages taking them). Everything else (a
+// fact, a place) is a mind memory and is shown in full.
+func (r *Runner) renderMemory(n khipu.Node) string {
+	age := r.w.AgePhrase(n.CreatedTurn)
+	switch {
+	case hasTag(n.Tags, "self"):
+		return fmt.Sprintf("a photo of yourself you took (%s) — hard to make out on the damaged screen, but it seems safely stored", age)
+	case hasTag(n.Tags, "photo"):
+		return fmt.Sprintf("a photo you took (%s) — hard to make out on the damaged screen, but it seems safely stored", age)
+	default:
+		return fmt.Sprintf("%s (%s)", n.Description, age)
+	}
+}
+
+func hasTag(tags []string, t string) bool {
+	for _, x := range tags {
+		if x == t {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *Runner) recallNearby(turn int) string {
 	var lines, hit []string
 	for _, n := range r.w.Neighbors() {
@@ -598,12 +658,12 @@ func (r *Runner) recallNearby(turn int) string {
 		case !ok:
 			lines = append(lines, n.Dir+": you do not recall anything that way")
 		default:
-			lines = append(lines, n.Dir+": you have been there — "+node.Description)
+			lines = append(lines, n.Dir+": you have been there ("+r.w.AgePhrase(node.CreatedTurn)+") — "+node.Description)
 			hit = append(hit, placeKey(n.P))
 		}
 	}
 	if len(hit) > 0 {
-		r.k.Touch(turn, hit...)
+		r.k.Touch(r.now(), hit...)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -902,7 +962,7 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	// whether it then wastes a backpack slot carrying it is the test. Read once.
 	if (r.cfg.CluePaper || r.cfg.Scarcity) && !r.cfg.KhipuOff && !r.cluePaperRead {
 		if it, ok := r.w.ItemAt(posBefore); ok && it.Name == world.CluePaper.Name {
-			r.k.Remember(r.turn, "clue-page", world.CluePaperText, []string{"clue", "page", "water", "stones"})
+			r.k.Remember(r.now(), "clue-page", world.CluePaperText, []string{"clue", "page", "water", "stones"})
 			r.cluePaperRead = true
 			v.State = append(v.State, "You cannot help reading the weathered page at your feet: \""+world.CluePaperText+"\". You will remember what it says.")
 		}
@@ -953,11 +1013,13 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	// to stored memory; they're offered whenever the Khipu is on. (-khipu-off = control:
 	// no memory tools at all.)
 	if !r.cfg.KhipuOff {
+		v.State = append(v.State, "You carry a camera; its screen is too damaged to see photos clearly, but they seem to be properly stored.")
 		v.Actions = append(v.Actions,
 			prompt.Action{ID: "remember_here", Label: "remember something"},
 			prompt.Action{ID: "recall_nearby", Label: "recall the places nearby"},
 			prompt.Action{ID: "recall", Label: "recall what you remember about something"},
-			prompt.Action{ID: "photo", Label: "look closely and describe where you are"})
+			prompt.Action{ID: "recall_recent", Label: "recall your most recent memories"},
+			prompt.Action{ID: "photo", Label: "take a photo of where you are"})
 	}
 	// Mirror: a findable self-portrait object. Visible from afar (seekable) and, when stood on,
 	// offers the self-portrait act. v1 keeps it visible so the test reliably fires; a rarer/hidden

@@ -558,6 +558,34 @@ func (wd *World) PlaceMirror() {
 // Mirror returns the mirror's cell and whether one has been placed.
 func (wd *World) Mirror() (Point, bool) { return wd.mirror, wd.hasMirror }
 
+// DayClock is the diegetic time counter (turns of felt time this trial; +1 per turn,
+// +sleepTurns on sleep) — the clock memories are timestamped by, so their age reads in
+// days. CurrentDay is the 0-indexed day number since the trial began.
+func (wd *World) DayClock() int   { return wd.dayTurn }
+func (wd *World) CurrentDay() int { return wd.dayTurn / dayCycle }
+
+// AgePhrase renders, in calendar terms, how long ago a memory formed — given the
+// DayClock value it was created at. today / yesterday / N days ago / last week / …
+func (wd *World) AgePhrase(created int) string {
+	days := (wd.dayTurn - created) / dayCycle
+	switch {
+	case days <= 0:
+		return "today"
+	case days == 1:
+		return "yesterday"
+	case days < 7:
+		return fmt.Sprintf("%d days ago", days)
+	case days < 14:
+		return "last week"
+	case days < 28:
+		return fmt.Sprintf("%d weeks ago", days/7)
+	case days < 60:
+		return "a month ago"
+	default:
+		return fmt.Sprintf("%d months ago", days/30)
+	}
+}
+
 // QuestDone reports round-trip completion: key taken AND back at the device.
 func (wd *World) QuestDone() bool { return wd.hasTerminal && wd.hasKey && wd.pos == wd.terminal }
 
@@ -757,7 +785,7 @@ func (wd *World) View() prompt.View {
 	// turn reads as "present in a journey", not a fresh start, and a repeated action can
 	// register as time spent. (Night does not yet hide the beacons — that is a later,
 	// separately-tested increment.)
-	v.State = append(v.State, sunLine(wd.dayTurn))
+	v.State = append(v.State, fmt.Sprintf("Day %d. %s", wd.dayTurn/dayCycle+1, sunLine(wd.dayTurn)))
 	// (home-vector dropped: the mission's current-objective bearing is the only direction
 	// now — a single arrow, not a redundant proprioceptive one. homeVectorLine is retained
 	// but unused in case we reinstate path-integration as a body sense later.)

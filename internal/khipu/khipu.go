@@ -241,6 +241,31 @@ func (s *Store) Get(name string) (Node, bool) {
 	return *n, true
 }
 
+// Recent returns the n most recently CREATED nodes (newest first), ties broken by
+// name — the temporal retrieval axis (recall_recent), complementing name/tag/content
+// (Query) and spatial (the engine's recall_nearby). Does not stamp last_read.
+func (s *Store) Recent(n int) []Node {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if n <= 0 || len(s.nodes) == 0 {
+		return nil
+	}
+	all := make([]Node, 0, len(s.nodes))
+	for _, nd := range s.nodes {
+		all = append(all, *nd)
+	}
+	sort.Slice(all, func(i, j int) bool {
+		if all[i].CreatedTurn != all[j].CreatedTurn {
+			return all[i].CreatedTurn > all[j].CreatedTurn
+		}
+		return all[i].Name < all[j].Name
+	})
+	if n > len(all) {
+		n = len(all)
+	}
+	return all[:n]
+}
+
 // All returns every node (copies), sorted by name — for the trace, analysis, and
 // the experimenter's ablation.
 func (s *Store) All() []Node {
