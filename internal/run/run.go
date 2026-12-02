@@ -968,8 +968,11 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 			if !r.cfg.KhipuOff {
 				if !r.selfPortrayed { // one-shot self-portrait — a landmark act, offered once
 					v.Actions = append(v.Actions, prompt.Action{ID: "look_in_mirror", Label: "look at yourself in the mirror"})
-				} else { // already seen yourself → the mirror is now just a place; encourage remembering it
-					v.State = append(v.State, "You have already seen your reflection here. You could remember this place, to find the mirror again.")
+				} else { // already seen yourself → the mirror is now just a place
+					v.State = append(v.State, "You have already seen your reflection here.")
+					if _, known := r.k.Get(placeKey(m)); !known { // nudge to remember it — but only until it IS remembered
+						v.State = append(v.State, "You could remember this place, to find the mirror again.")
+					}
 				}
 			}
 		} else if b, ok2 := r.w.BearingLine(world.Point{X: m.X, Y: m.Y}); ok2 {
