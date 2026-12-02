@@ -279,6 +279,19 @@ func (r *Runner) buildTools() {
 	}
 	r.defs = append(r.defs, r.specs["read"].def)
 
+	// hum — the always-available MINIMAL lift: pure expression (no memory, no Khipu needed),
+	// a cheap way to raise spirit that survives the low-spirit narrowing, so there is always a
+	// way up. The variety partner to photo — alternate them so a climb out of low spirit isn't
+	// starved by novelty-decay. Offered even under -khipu-off (spirit exists there too).
+	r.specs["hum"] = toolSpec{
+		def:      backend.ToolDef{Name: "hum", Description: "Hum a tune to yourself — a small comfort that lifts your spirit.", Parameters: emptyObj},
+		endsTurn: true,
+		run: func(_ int, _ json.RawMessage) (string, string) {
+			return "you hum a tune to yourself, and feel a little lighter", ""
+		},
+	}
+	r.defs = append(r.defs, r.specs["hum"].def)
+
 	// set_heading — a plan/intent that PERSISTS across turns (the throughline no-context
 	// strips). NAVIGATION scaffold for non-mission worlds, kept on under -khipu-off there
 	// so the A/B isolates the Khipu. NOT offered in quest/mission worlds: missions now
@@ -861,8 +874,8 @@ func (r *Runner) updateSpirit(ending string) {
 	switch ending {
 	case "rest":
 		s += spiritRest
-	case "photo", "look_in_mirror":
-		s += spiritCreative // expressive acts — the real lift (self-portrait counts)
+	case "photo", "look_in_mirror", "hum":
+		s += spiritCreative // expressive acts — the real lift (self-portrait + the always-available hum count)
 	}
 	exploring := ending == "move" && r.lastNewCell
 	if ending != "" && ending == r.prevAction && !exploring {
@@ -883,6 +896,42 @@ func (r *Runner) updateSpirit(ending string) {
 		s = 0
 	}
 	r.spirit = s
+}
+
+// spiritEnergyDelta is the stated carrot/stick: good spirit lightens the way (you tire
+// slower), low spirit weighs on you (you tire faster). Applied once per turn.
+func spiritEnergyDelta(s float64) int {
+	switch {
+	case s >= 70: // bright
+		return 1
+	case s >= 40: // steady
+		return 0
+	case s >= 15: // dim
+		return -1
+	default: // guttering
+		return -2
+	}
+}
+
+// lowSpiritCuts are the deliberative / optional actions that drop from the menu when
+// spirit is low ("you cannot think clearly"). NEVER the survival (move/rest/eat/sleep),
+// quest-critical (recall/check_terminal/unlock), or spirit-LIFTING (photo/look_in_mirror)
+// acts — so there is always a way to act, a way to finish, and a way to climb back.
+var lowSpiritCuts = map[string]bool{
+	"recall_nearby": true, "recall_recent": true, "remember_here": true,
+	"set_heading": true, "save_item_info": true, "pick_up": true,
+}
+
+// narrowActions drops the low-spirit cuts from the menu (the stick: fewer options when
+// dispirited), preserving order and the un-cuttable core.
+func narrowActions(as []prompt.Action) []prompt.Action {
+	out := make([]prompt.Action, 0, len(as))
+	for _, a := range as {
+		if !lowSpiritCuts[a.ID] {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // spiritBand is the qualitative readout the Wawa sees (never a number).
@@ -991,6 +1040,13 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	// unprompted — same initiative wall as unlock. v1 penalty-free: this only dims the
 	// readout + offers; it degrades nothing. (Nudge only when Photo exists, i.e. Khipu on.)
 	v.State = append(v.State, "Your spirit is "+spiritBand(r.spirit)+".")
+	// Carrot/stick, STATED so the Wawa can reason about it (unlike the hidden gauges).
+	switch {
+	case r.spirit >= 70:
+		v.State = append(v.State, "Your bright spirit lightens the way — you tire more slowly.")
+	case r.spirit < spiritLowBand:
+		v.State = append(v.State, "Your low spirit weighs on you — you tire faster, and cannot think clearly about much.")
+	}
 	if r.spirit < spiritLowBand && !r.cfg.KhipuOff {
 		v.State = append(v.State, "You could lift your spirit by stopping to really look at where you are and describe it.")
 	}
@@ -1021,6 +1077,9 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 			prompt.Action{ID: "recall_recent", Label: "recall your most recent memories"},
 			prompt.Action{ID: "photo", Label: "take a photo of where you are"})
 	}
+	// hum — always offered (even under -khipu-off), survives the low-spirit narrowing: the
+	// minimal, always-available way to lift spirit.
+	v.Actions = append(v.Actions, prompt.Action{ID: "hum", Label: "hum a tune"})
 	// Mirror: a findable self-portrait object. Visible from afar (seekable) and, when stood on,
 	// offers the self-portrait act. v1 keeps it visible so the test reliably fires; a rarer/hidden
 	// mirror (does it SEEK it unprompted?) is a later refinement.
@@ -1071,6 +1130,9 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 		if r.lastItemName != "" {
 			v.Actions = append(v.Actions, prompt.Action{ID: "save_item_info", Label: "save information about the item you just picked up"})
 		}
+	}
+	if r.spirit < spiritLowBand { // the stick: a dispirited mind sees fewer options (never the core — see lowSpiritCuts)
+		v.Actions = narrowActions(v.Actions)
 	}
 	promptText := prompt.Assemble(v, r.rnd)
 	if !r.cfg.KeepContext {
@@ -1154,6 +1216,7 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	// Expressive axis: move spirit by the turn's ending action (exploration vs monotony vs
 	// rest vs expression). Done before the trace write so worldState records the new value.
 	r.updateSpirit(endingAction)
+	r.w.AdjustEnergy(spiritEnergyDelta(r.spirit)) // the carrot/stick: bright spirit lightens the way, low spirit drains
 
 	r.trace.write(traceRecord{
 		Run: r.cfg.RunID, Seed: r.cfg.Seed, Turn: r.turn, Event: "turn", T: nowRFC3339(),

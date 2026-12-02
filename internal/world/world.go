@@ -558,6 +558,19 @@ func (wd *World) PlaceMirror() {
 // Mirror returns the mirror's cell and whether one has been placed.
 func (wd *World) Mirror() (Point, bool) { return wd.mirror, wd.hasMirror }
 
+// AdjustEnergy applies a per-turn energy delta (the spirit carrot/stick: bright spirit
+// lightens the way, low spirit drains), clamped to [0, MaxEnergy]. The runner sets it
+// from the spirit band each turn.
+func (wd *World) AdjustEnergy(delta int) {
+	wd.energy += delta
+	if wd.energy < 0 {
+		wd.energy = 0
+	}
+	if wd.energy > MaxEnergy {
+		wd.energy = MaxEnergy
+	}
+}
+
 // DayClock is the diegetic time counter (turns of felt time this trial; +1 per turn,
 // +sleepTurns on sleep) — the clock memories are timestamped by, so their age reads in
 // days. CurrentDay is the 0-indexed day number since the trial began.
