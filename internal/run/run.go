@@ -309,6 +309,7 @@ func (r *Runner) buildTools() {
 			if err := json.Unmarshal(args, &a); err != nil || strings.TrimSpace(a.Song) == "" {
 				return "hum which song?", "bad_args"
 			}
+			r.exprLastUse["hum"] = r.turn // any hum ATTEMPT starts the cooldown (even a repeated song that lifts nothing), so the activity cooldown isn't bypassed by the song-dedup
 			key := strings.ToLower(strings.TrimSpace(a.Song))
 			if r.hummedSongs[key] {
 				return "you have already hummed \"" + strings.TrimSpace(a.Song) + "\" — try a different song", "repeat"
