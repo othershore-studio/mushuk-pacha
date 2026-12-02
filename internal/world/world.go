@@ -289,6 +289,28 @@ const SmallQuest = `~~~~~~
 // one step out and one step back. Navigation can't fail — the only question is whether
 // the Wawa recalls the PIN and enters it to unlock. (start/device (1,1), key (2,1),
 // mountain (3,1).)
+// BigQuestIsland is a LONG there-and-back (25×15): device D top-left, key A at the foot
+// of mountain M bottom-right (~34 one-way → ~70+ moves round trip). A central lake forces
+// routing; food is sparse (4) and a spider lurks, so energy genuinely pressures over the
+// distance — long enough that spirit drifts below the coupling threshold and the
+// carrot/stick bite. The test world for "does the stated energy carrot make a goal-agent
+// pause to express mid-quest?"
+const BigQuestIsland = `~~~~~~~~~~~~~~~~~~~~~~~~~
+~D.....................T~
+~.................f.....~
+~.........f.............~
+~.....~~~~..............~
+~.....~~~~~.............~
+~.....~~~~~....o........~
+~......~~~..............~
+~............f..........~
+~.......................~
+~...............S.......~
+~.....f.................~
+~......................M~
+~......................A~
+~~~~~~~~~~~~~~~~~~~~~~~~~`
+
 const TinyQuest = `~~~~~
 ~DAM~
 ~~~~~`

@@ -206,6 +206,8 @@ func cmdRun(argv []string) error {
 		tmpl = world.DefaultIsland
 	case "quest":
 		tmpl = world.QuestIsland
+	case "bigquest":
+		tmpl = world.BigQuestIsland
 	case "tinyquest":
 		tmpl = world.TinyQuest
 	case "smallquest":
