@@ -1101,7 +1101,7 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	// -state-link: name the full instrumental chain at ALL spirit levels (not just the low
 	// nudge) — does naming the LINK (not only the value) produce PROACTIVE management?
 	if r.cfg.StateLink {
-		v.State = append(v.State, "Taking a photo or humming a tune lifts your spirit; and the brighter your spirit, the less you tire.")
+		v.State = append(v.State, "Humming a tune, singing a song, reciting a poem, or taking a photo lifts your spirit; and the brighter your spirit, the less you tire.")
 	}
 	// Engine error-monitoring: if it has been stuck trying the same move, say so.
 	if r.stuckStreak >= stuckNudgeAt {
