@@ -83,15 +83,18 @@ Defaults that are NOT experiment values (override or drift): `-temp` 0.3 (use 1.
 ## Tools & gating
 - Always: `move`, `rest`, `eat`, `read`; `sleep`/`wait` (move/eat drop out at night).
 - `set_heading`: **non-quest worlds only** (and unless `-no-heading`). Dropped from quests — missions carry the intent/bearing, and the free-text plan was the PIN's escape hatch.
-- Khipu on: `remember_here`, `recall_nearby`, `recall` — the only path to memory.
+- Khipu on: `remember_here`, `recall_nearby`, `recall`, `recall_recent`, `photo` (camera); `look_in_mirror` (on the mirror, if `-mirror`, until the one-shot self-portrait is done).
 - Quest (`IsQuest`): `check_terminal` (on device, unchecked), `unlock` (on device + key + not unlocked).
 - Backpack: `pick_up`, `discard`, `check_backpack`, `save_item_info`.
+- `-free-roam`: no goal/target/success (run to the cap). `-mirror`: a findable mirror (self-portrait).
 
 ## Memory
 - **No auto-inject.** Nothing surfaces. (`Surface`/`cue` are gone from the percept.)
-- **Recall (content-match):** `recall(query)` → top-3 by token-overlap over a memory's **name + tags + description body** (stopwords dropped), scored ×salience; `recall_nearby` → adjacent remembered places; a recall is carried 1 turn forward (`You recently recalled:`). A cue word that is genuinely *in* a memory (its body, name or a tag) retrieves it — recall no longer depends on the agent having pre-guessed a tag at store time.
-- **Writes:** `remember_here`, `save_item_info`. (No `set_goal` — missions replaced it.) `remember_here` is framed as a **general store** ("remember something — a fact, a code, a place"), not a place-only note: the place-coupled framing caused a 23% PIN-encode miss (Gemma read it as "note the location" and routed the PIN to `set_heading` instead); fact-framing took encode 77% → 100% (n=30, 2-turn). It is still place-*keyed* internally so `recall_nearby` works.
-- **No auto-encoding** of the device/PIN or places — the Wawa must store deliberately.
+- **Three retrieval axes:** `recall(query)` → **semantic** (top-3 by token-overlap over a memory's **name + tags + description body**, stopwords dropped, ×salience); `recall_nearby` → **spatial** (adjacent remembered places); `recall_recent(limit=3)` → **temporal** (newest-created first — the working-memory prosthesis under no-context). A recall is carried 1 turn forward (`You recently recalled:`).
+- **Calendar age on recalls:** every recalled memory shows how long ago it formed — *today / yesterday / N days ago / last week / …* (`world.AgePhrase`), because memories are timestamped by the **diegetic day-clock** (`r.now()` = `World.DayClock()`, which counts sleep), not the raw action counter. This + the "Day N" line in the sun render is the Wawa's sense of *elapsed* time (it had time-of-day, not duration).
+- **Camera vs memory (two stores):** facts/places (`remember_here`, `save_item_info`) are **mind** memories, recalled in full. Photos/self-portraits (`photo`, `look_in_mirror`) are **camera** images — stored but the **damaged screen won't show them clearly again** (soft framing, so it doesn't discourage taking them); in recalls they render as *"a photo you took (age) — hard to make out on the damaged screen, but stored."* Images are "developed" post-mortem (the render pipeline). The photobook = the `photo`-tagged nodes.
+- **Writes & fact-framing:** `remember_here` is a **general store** ("remember something — a fact, a code, a place"), not place-only: the place-coupled framing caused a 23% PIN-encode miss; fact-framing took encode 77% → 100% (n=30). Still place-*keyed* internally so `recall_nearby` works.
+- **No auto-inject, no auto-encoding** — nothing surfaces; the Wawa stores deliberately.
 
 ## Missions / objectives (`mission.go`)
 - `MissionLog`: one active mission; first discovered auto-activates; completing an objective reveals the next; finishing the last completes the mission and auto-chains the next **MAIN** pending one (side missions are picked).
