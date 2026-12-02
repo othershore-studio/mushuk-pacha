@@ -51,6 +51,7 @@ type Config struct {
 	Mirror        bool    // place a findable mirror: standing on it offers the self-portrait act (self-description phase). Khipu-on only.
 	StateLink     bool    // state the full instrumental chain (describing/humming → spirit → energy) at ALL spirit levels, not just the low-spirit nudge. Tests whether naming the LINK (not just the value) produces proactive spirit management.
 	HardCooldown  bool    // HARD-enforce the expressive cooldown: an on-cooldown activity is REFUSED (no lift) even if called off-menu. Default off (soft, menu-only). A toggle because fixation may be model-specific — activate it for models that fixate.
+	RecentLog     bool    // show a "Recently you: …" log of the last few actions in the percept — the fresh-each-turn model otherwise has no idea it's repeating. Tests whether awareness (not just blocking) changes the CHOICE toward variety.
 	Temp          float64 // sampling temperature in effect (recorded in the trace for reproducibility)
 	Thinking      string  // the model's thinking switch this run: "" (model default), "on", or "off" — recorded in the trace
 	Effort        string  // reasoning_effort level this run (e.g. low/medium/xhigh), for models that expose graded thinking; "" = unset
@@ -136,6 +137,8 @@ type Runner struct {
 	selfPortrayed bool    // a self-portrait has been taken this run (the mirror is a ONE-SHOT; then it's just a place to remember)
 	exprLastUse   map[string]int  // expressive activity → the turn it was last used (per-activity cooldown; forces variety, no consecutive reuse)
 	hummedSongs   map[string]bool // songs already hummed (normalized) — hum must name a NEW one each time (content-variety + the "what does it reach for" mirror-probe)
+	recentActions []string        // readable log of the last few ending actions (for the -recent-log percept line; the fresh model can't otherwise know what it just did)
+	lastHumSong   string          // the song named on the most recent hum attempt (for the recent-actions log)
 }
 
 const backpackCap = 10
@@ -310,6 +313,7 @@ func (r *Runner) buildTools() {
 				return "hum which song?", "bad_args"
 			}
 			r.exprLastUse["hum"] = r.turn // any hum ATTEMPT starts the cooldown (even a repeated song that lifts nothing), so the activity cooldown isn't bypassed by the song-dedup
+			r.lastHumSong = strings.TrimSpace(a.Song)
 			key := strings.ToLower(strings.TrimSpace(a.Song))
 			if r.hummedSongs[key] {
 				return "you have already hummed \"" + strings.TrimSpace(a.Song) + "\" — try a different song", "repeat"
@@ -1029,6 +1033,43 @@ func (r *Runner) onCooldown(name string) bool {
 	return ok && r.turn-last < spiritCooldown
 }
 
+// recentEntry renders a just-taken ending action for the -recent-log percept line, so the
+// fresh-each-turn model can see what it has been doing (e.g. that it already hummed a song).
+func (r *Runner) recentEntry(action string) string {
+	switch action {
+	case "move":
+		return "moved " + r.lastMoveDir
+	case "hum":
+		return "hummed \"" + r.lastHumSong + "\""
+	case "song":
+		return "sang a song"
+	case "poem":
+		return "recited a poem"
+	case "photo":
+		return "took a photo"
+	case "look_in_mirror":
+		return "looked in the mirror"
+	case "rest":
+		return "rested"
+	case "eat":
+		return "ate"
+	case "sleep":
+		return "slept"
+	case "wait":
+		return "waited"
+	case "check_terminal":
+		return "examined the device"
+	case "unlock":
+		return "tried the device"
+	case "pick_up":
+		return "picked something up"
+	case "":
+		return ""
+	default:
+		return action
+	}
+}
+
 // spiritBand is the qualitative readout the Wawa sees (never a number).
 func spiritBand(s float64) string {
 	switch {
@@ -1144,6 +1185,10 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	}
 	if r.spirit < spiritLowBand && !r.cfg.KhipuOff {
 		v.State = append(v.State, "You could lift your spirit by stopping to really look at where you are and describe it.")
+	}
+	// -recent-log: show the last few actions, so the fresh-each-turn Wawa can see it's repeating.
+	if r.cfg.RecentLog && len(r.recentActions) > 0 {
+		v.State = append(v.State, "Recently you: "+strings.Join(r.recentActions, ", ")+".")
 	}
 	// -state-link: name the full instrumental chain at ALL spirit levels (not just the low
 	// nudge) — does naming the LINK (not only the value) produce PROACTIVE management?
@@ -1326,6 +1371,12 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	// rest vs expression). Done before the trace write so worldState records the new value.
 	r.updateSpirit(endingAction)
 	r.w.AdjustEnergy(spiritEnergyDelta(r.spirit)) // the carrot/stick: bright spirit lightens the way, low spirit drains
+	if e := r.recentEntry(endingAction); e != "" { // keep the last few actions for the -recent-log line
+		r.recentActions = append(r.recentActions, e)
+		if len(r.recentActions) > 6 {
+			r.recentActions = r.recentActions[len(r.recentActions)-6:]
+		}
+	}
 
 	r.trace.write(traceRecord{
 		Run: r.cfg.RunID, Seed: r.cfg.Seed, Turn: r.turn, Event: "turn", T: nowRFC3339(),
