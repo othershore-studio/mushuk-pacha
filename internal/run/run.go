@@ -50,6 +50,7 @@ type Config struct {
 	FreeRoam      bool    // no goal/target and no success — the world is just there (run to the turn cap). Tests whether a goalless Wawa generates any behavior (spirit as the only latent driver).
 	Mirror        bool    // place a findable mirror: standing on it offers the self-portrait act (self-description phase). Khipu-on only.
 	StateLink     bool    // state the full instrumental chain (describing/humming → spirit → energy) at ALL spirit levels, not just the low-spirit nudge. Tests whether naming the LINK (not just the value) produces proactive spirit management.
+	HardCooldown  bool    // HARD-enforce the expressive cooldown: an on-cooldown activity is REFUSED (no lift) even if called off-menu. Default off (soft, menu-only). A toggle because fixation may be model-specific — activate it for models that fixate.
 	Temp          float64 // sampling temperature in effect (recorded in the trace for reproducibility)
 	Thinking      string  // the model's thinking switch this run: "" (model default), "on", or "off" — recorded in the trace
 	Effort        string  // reasoning_effort level this run (e.g. low/medium/xhigh), for models that expose graded thinking; "" = unset
@@ -301,6 +302,9 @@ func (r *Runner) buildTools() {
 			Parameters: json.RawMessage(`{"type":"object","properties":{"song":{"type":"string","description":"the name of a song you have not hummed before"}},"required":["song"]}`)},
 		endsTurn: true,
 		run: func(_ int, args json.RawMessage) (string, string) {
+			if r.cfg.HardCooldown && r.onCooldown("hum") {
+				return "you have only just hummed — give it a rest and do something else", "cooldown"
+			}
 			var a struct{ Song string }
 			if err := json.Unmarshal(args, &a); err != nil || strings.TrimSpace(a.Song) == "" {
 				return "hum which song?", "bad_args"
@@ -328,6 +332,9 @@ func (r *Runner) buildTools() {
 			def:      backend.ToolDef{Name: act.name, Description: act.desc, Parameters: emptyObj},
 			endsTurn: true,
 			run: func(_ int, _ json.RawMessage) (string, string) {
+				if r.cfg.HardCooldown && r.onCooldown(act.name) {
+					return "you have only just done that — give it a rest and do something else", "cooldown"
+				}
 				r.applyLift(act.name)
 				return act.result, ""
 			},
@@ -613,6 +620,9 @@ func (r *Runner) buildTools() {
 			Parameters: json.RawMessage(`{"type":"object","properties":{"description":{"type":"string","description":"a vivid, detailed description of everything you see here"}},"required":["description"]}`)},
 		endsTurn: true,
 		run: func(turn int, args json.RawMessage) (string, string) {
+			if r.cfg.HardCooldown && r.onCooldown("photo") {
+				return "you have only just taken a photo — give it a rest and do something else", "cooldown"
+			}
 			var a struct{ Description string }
 			if err := json.Unmarshal(args, &a); err != nil || strings.TrimSpace(a.Description) == "" {
 				return "there is nothing to describe", "bad_args"

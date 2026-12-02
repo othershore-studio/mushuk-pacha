@@ -187,6 +187,7 @@ func cmdRun(argv []string) error {
 	freeRoam := fs.Bool("free-roam", false, "no goal/target and no success: the world is just there, run to the turn cap — tests whether a goalless Wawa generates any behavior (spirit as the only latent driver). Use with a non-quest world.")
 	mirror := fs.Bool("mirror", false, "place a findable mirror: standing on it offers the self-portrait act (describe yourself). The self-description phase.")
 	stateLink := fs.Bool("state-link", false, "state the full instrumental chain (photo/hum → spirit → energy) at ALL spirit levels, not just the low-spirit nudge — tests whether naming the LINK produces proactive spirit management.")
+	hardCooldown := fs.Bool("hard-cooldown", false, "HARD-enforce the expressive cooldown: an on-cooldown activity is refused (no lift) even if called off-menu — forces variety. Default off (soft). Toggle for models that fixate on one activity.")
 	keepContext := fs.Bool("keep-context", false, "keep chat history across turns (old mode); default: each turn is fresh, Khipu is the only memory")
 	ablateAt := fs.Int("ablate-at", 0, "wipe the Khipu just before this trial (MIT delete-a-note); 0 = never")
 	quiet := fs.Bool("quiet", false, "suppress the live render")
@@ -263,7 +264,7 @@ func cmdRun(argv []string) error {
 		Seed: *seed, MaxTurns: *turns, Trials: *trials, ResetEvery: *reset, CognitiveCap: *cap_,
 		TurnDelay: *delay, Dir: *dir, WorldTmpl: tmpl, Quiet: *quiet,
 		KhipuOff: *khipuOff, AblateAtTrial: *ablateAt, KeepContext: *keepContext,
-		NoHeading: *noHeading, FreeRoam: *freeRoam, Mirror: *mirror, StateLink: *stateLink, Temp: t, Thinking: thinkMode, Effort: *effort,
+		NoHeading: *noHeading, FreeRoam: *freeRoam, Mirror: *mirror, StateLink: *stateLink, HardCooldown: *hardCooldown, Temp: t, Thinking: thinkMode, Effort: *effort,
 		Backpack: *backpack, BagCap: *bagCap, CluePaper: *cluePaper, Scarcity: *scarcity,
 	})
 	if err != nil {
