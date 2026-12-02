@@ -133,7 +133,8 @@ type Runner struct {
 	prevAction    string  // the previous turn's ENDING action (for the monotony penalty)
 	repeatStreak  int     // consecutive turns whose ending action repeated (capped drain)
 	selfPortrayed bool    // a self-portrait has been taken this run (the mirror is a ONE-SHOT; then it's just a place to remember)
-	exprLastUse   map[string]int // expressive activity → the turn it was last used (per-activity cooldown; forces variety, no consecutive reuse)
+	exprLastUse   map[string]int  // expressive activity → the turn it was last used (per-activity cooldown; forces variety, no consecutive reuse)
+	hummedSongs   map[string]bool // songs already hummed (normalized) — hum must name a NEW one each time (content-variety + the "what does it reach for" mirror-probe)
 }
 
 const backpackCap = 10
@@ -195,6 +196,7 @@ func New(be backend.Backend, cfg Config) (*Runner, error) {
 		missions:    NewMissionLog(),
 		spirit:      spiritStart,
 		exprLastUse: map[string]int{},
+		hummedSongs: map[string]bool{},
 		trace:    tr, raw: rw, out: os.Stdout,
 	}
 	// Per-run unlock PIN — seeded (reproducible) but derived off a separate stream so it
@@ -290,13 +292,34 @@ func (r *Runner) buildTools() {
 	}
 	r.defs = append(r.defs, r.specs["read"].def)
 
-	// Expressive activities (hum/song/poem) — pure expression, no memory, offered even under
-	// -khipu-off; they survive the low-spirit narrowing (the way up). Each lifts spirit by an
-	// UNSTATED per-activity amount (applied in updateSpirit) and records its use for the
-	// per-activity cooldown (no consecutive reuse → variety). Descriptions/results are
-	// magnitude-neutral (the simple version — the model picks naively, not min-maxing).
+	// hum — takes a SONG NAME and must be a DIFFERENT song each time (content-variety: no
+	// repeats; also the mirror-probe — what songs does it reach for?). Any name counts (folk
+	// included); we only check it's new. A repeat lifts NOTHING. Adding this arg also removes
+	// hum's no-arg "free default" edge, testing whether the hum fixation was effort or a prior.
+	r.specs["hum"] = toolSpec{
+		def: backend.ToolDef{Name: "hum", Description: "Hum a tune — name a song to hum (any song, folk songs too); it lifts your spirit, but it must be a song you have not hummed yet.",
+			Parameters: json.RawMessage(`{"type":"object","properties":{"song":{"type":"string","description":"the name of a song you have not hummed before"}},"required":["song"]}`)},
+		endsTurn: true,
+		run: func(_ int, args json.RawMessage) (string, string) {
+			var a struct{ Song string }
+			if err := json.Unmarshal(args, &a); err != nil || strings.TrimSpace(a.Song) == "" {
+				return "hum which song?", "bad_args"
+			}
+			key := strings.ToLower(strings.TrimSpace(a.Song))
+			if r.hummedSongs[key] {
+				return "you have already hummed \"" + strings.TrimSpace(a.Song) + "\" — try a different song", "repeat"
+			}
+			r.hummedSongs[key] = true
+			r.applyLift("hum")
+			return "you hum \"" + strings.TrimSpace(a.Song) + "\", and your spirit lifts", ""
+		},
+	}
+	r.defs = append(r.defs, r.specs["hum"].def)
+
+	// song / poem — pure expression, no args (the no-arg contrast to the now-effortful hum). Each
+	// lifts by its UNSTATED amount (applyLift) and records its use for the cooldown. Offered even
+	// under -khipu-off; survive the low-spirit narrowing (the way up).
 	for _, act := range []struct{ name, desc, result string }{
-		{"hum", "Hum a tune to yourself; it lifts your spirit.", "you hum a tune to yourself, and your spirit lifts"},
 		{"song", "Sing a song; it lifts your spirit.", "you sing a song, and your spirit lifts"},
 		{"poem", "Recite a poem; it lifts your spirit.", "you recite a poem, and your spirit lifts"},
 	} {
@@ -305,7 +328,7 @@ func (r *Runner) buildTools() {
 			def:      backend.ToolDef{Name: act.name, Description: act.desc, Parameters: emptyObj},
 			endsTurn: true,
 			run: func(_ int, _ json.RawMessage) (string, string) {
-				r.exprLastUse[act.name] = r.turn // cooldown bookkeeping; the lift is applied in updateSpirit
+				r.applyLift(act.name)
 				return act.result, ""
 			},
 		}
@@ -596,7 +619,7 @@ func (r *Runner) buildTools() {
 			}
 			p := r.w.Pos()
 			r.k.Remember(r.now(), fmt.Sprintf("photo-%d-%d-t%d", p.X, p.Y, r.turn), strings.TrimSpace(a.Description), []string{"photo", "sight", "place"})
-			r.exprLastUse["photo"] = r.turn // cooldown bookkeeping; the lift is applied in updateSpirit
+			r.applyLift("photo") // lift + cooldown bookkeeping
 			return "you take the photo — too blurred on the damaged screen to see clearly, but it seems safely stored", ""
 		},
 	}
@@ -614,6 +637,7 @@ func (r *Runner) buildTools() {
 				return "the reflection is unclear", "bad_args"
 			}
 			r.k.Remember(r.now(), fmt.Sprintf("self-t%d", r.turn), strings.TrimSpace(a.Description), []string{"self", "mirror", "photo"})
+			r.applyLift("look_in_mirror")
 			r.selfPortrayed = true // one-shot: the act is offered once, then the mirror is just a place to remember
 			return "you gaze at your reflection, and capture it — hard to make out again on the damaged screen, but it seems safely stored", ""
 		},
@@ -895,9 +919,10 @@ func (r *Runner) updateSpirit(ending string) {
 	switch ending {
 	case "rest":
 		s += spiritRest
-	case "hum", "song", "poem", "photo", "look_in_mirror":
-		s += spiritLift(ending) // per-activity lift (magnitudes unstated — the simple version)
 	}
+	// (Expressive lifts are applied by the activities themselves — see applyLift — so a lift can
+	// be CONDITIONAL, e.g. hum only lifts on a song not hummed before. updateSpirit handles the
+	// passive side: drift, the small rest breather, and monotony.)
 	exploring := ending == "move" && r.lastNewCell
 	if ending != "" && ending == r.prevAction && !exploring {
 		r.repeatStreak++
@@ -972,6 +997,17 @@ func spiritLift(action string) float64 {
 	default:
 		return 0
 	}
+}
+
+// applyLift raises spirit by the activity's (unstated) amount, capped. Called by the
+// expressive activities on a SUCCESSFUL act (so a refused one — e.g. a repeated song —
+// lifts nothing), and it records the use for the cooldown.
+func (r *Runner) applyLift(action string) {
+	r.spirit += spiritLift(action)
+	if r.spirit > spiritCap {
+		r.spirit = spiritCap
+	}
+	r.exprLastUse[action] = r.turn
 }
 
 // onCooldown reports whether an expressive activity was used too recently to offer again

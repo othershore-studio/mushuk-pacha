@@ -17,20 +17,22 @@ func TestSpiritUpdate(t *testing.T) {
 		}
 	}
 
-	// A creative act lifts by its per-activity amount (photo +12), and (a different action)
-	// resets the streak.
-	r2 := &Runner{spirit: 50}
-	r2.updateSpirit("photo") // 50 -1 +12 = 61
-	if r2.spirit != 61 {
-		t.Fatalf("photo lift: %.0f, want 61", r2.spirit)
+	// Expressive lifts are now applied by applyLift (so they can be conditional), NOT updateSpirit —
+	// updateSpirit on a creative act only drifts.
+	r2 := &Runner{spirit: 50, exprLastUse: map[string]int{}}
+	r2.updateSpirit("photo") // no lift here: 50 -1 = 49
+	if r2.spirit != 49 {
+		t.Fatalf("updateSpirit should no longer lift creative acts: got %.0f, want 49", r2.spirit)
 	}
-	// Different activities lift by different (unstated) amounts.
-	rh := &Runner{spirit: 50}
-	rh.updateSpirit("hum") // 50 -1 +6 = 55
-	rp := &Runner{spirit: 50}
-	rp.updateSpirit("poem") // 50 -1 +15 = 64
-	if rh.spirit != 55 || rp.spirit != 64 {
-		t.Fatalf("activity magnitudes: hum=%.0f (want 55), poem=%.0f (want 64)", rh.spirit, rp.spirit)
+	// applyLift does the per-activity (unstated) lift, capped.
+	ra := &Runner{spirit: 50, exprLastUse: map[string]int{}}
+	ra.applyLift("hum") // +6 → 56
+	rb := &Runner{spirit: 50, exprLastUse: map[string]int{}}
+	rb.applyLift("poem") // +15 → 65
+	rc2 := &Runner{spirit: 99, exprLastUse: map[string]int{}}
+	rc2.applyLift("photo") // +12 → cap 100
+	if ra.spirit != 56 || rb.spirit != 65 || rc2.spirit != spiritCap {
+		t.Fatalf("applyLift: hum=%.0f(want 56) poem=%.0f(want 65) cap=%.0f(want %.0f)", ra.spirit, rb.spirit, rc2.spirit, spiritCap)
 	}
 
 	// Exploring new ground is NOT monotony, even repeating "move".
@@ -54,14 +56,9 @@ func TestSpiritUpdate(t *testing.T) {
 		t.Fatalf("capped monotony: %.0f, want 98", r5.spirit)
 	}
 
-	// Clamp to [0, cap].
-	rc := &Runner{spirit: 99}
-	rc.updateSpirit("photo")
-	if rc.spirit != spiritCap {
-		t.Fatalf("cap: %.0f, want %.0f", rc.spirit, spiritCap)
-	}
+	// Floor: a do-nothing turn still drifts, floored at 0.
 	rf := &Runner{spirit: 0}
-	rf.updateSpirit("") // a do-nothing turn still drifts, floored at 0
+	rf.updateSpirit("")
 	if rf.spirit != 0 {
 		t.Fatalf("floor: %.0f, want 0", rf.spirit)
 	}
