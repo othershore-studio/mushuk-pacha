@@ -49,6 +49,7 @@ type Config struct {
 	NoHeading     bool    // disable the held-heading tool (run de-sink alone, for attribution)
 	FreeRoam      bool    // no goal/target and no success — the world is just there (run to the turn cap). Tests whether a goalless Wawa generates any behavior (spirit as the only latent driver).
 	Mirror        bool    // place a findable mirror: standing on it offers the self-portrait act (self-description phase). Khipu-on only.
+	StateLink     bool    // state the full instrumental chain (describing/humming → spirit → energy) at ALL spirit levels, not just the low-spirit nudge. Tests whether naming the LINK (not just the value) produces proactive spirit management.
 	Temp          float64 // sampling temperature in effect (recorded in the trace for reproducibility)
 	Thinking      string  // the model's thinking switch this run: "" (model default), "on", or "off" — recorded in the trace
 	Effort        string  // reasoning_effort level this run (e.g. low/medium/xhigh), for models that expose graded thinking; "" = unset
@@ -1049,6 +1050,11 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	}
 	if r.spirit < spiritLowBand && !r.cfg.KhipuOff {
 		v.State = append(v.State, "You could lift your spirit by stopping to really look at where you are and describe it.")
+	}
+	// -state-link: name the full instrumental chain at ALL spirit levels (not just the low
+	// nudge) — does naming the LINK (not only the value) produce PROACTIVE management?
+	if r.cfg.StateLink {
+		v.State = append(v.State, "Taking a photo or humming a tune lifts your spirit; and the brighter your spirit, the less you tire.")
 	}
 	// Engine error-monitoring: if it has been stuck trying the same move, say so.
 	if r.stuckStreak >= stuckNudgeAt {
