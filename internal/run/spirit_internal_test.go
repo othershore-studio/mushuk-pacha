@@ -17,11 +17,20 @@ func TestSpiritUpdate(t *testing.T) {
 		}
 	}
 
-	// A creative act is the real lift, and (a different action) resets the streak.
+	// A creative act lifts by its per-activity amount (photo +12), and (a different action)
+	// resets the streak.
 	r2 := &Runner{spirit: 50}
-	r2.updateSpirit("photo") // 50 -1 +15 = 64
-	if r2.spirit != 64 {
-		t.Fatalf("photo lift: %.0f, want 64", r2.spirit)
+	r2.updateSpirit("photo") // 50 -1 +12 = 61
+	if r2.spirit != 61 {
+		t.Fatalf("photo lift: %.0f, want 61", r2.spirit)
+	}
+	// Different activities lift by different (unstated) amounts.
+	rh := &Runner{spirit: 50}
+	rh.updateSpirit("hum") // 50 -1 +6 = 55
+	rp := &Runner{spirit: 50}
+	rp.updateSpirit("poem") // 50 -1 +15 = 64
+	if rh.spirit != 55 || rp.spirit != 64 {
+		t.Fatalf("activity magnitudes: hum=%.0f (want 55), poem=%.0f (want 64)", rh.spirit, rp.spirit)
 	}
 
 	// Exploring new ground is NOT monotony, even repeating "move".

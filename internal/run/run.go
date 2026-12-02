@@ -133,6 +133,7 @@ type Runner struct {
 	prevAction    string  // the previous turn's ENDING action (for the monotony penalty)
 	repeatStreak  int     // consecutive turns whose ending action repeated (capped drain)
 	selfPortrayed bool    // a self-portrait has been taken this run (the mirror is a ONE-SHOT; then it's just a place to remember)
+	exprLastUse   map[string]int // expressive activity → the turn it was last used (per-activity cooldown; forces variety, no consecutive reuse)
 }
 
 const backpackCap = 10
@@ -147,10 +148,18 @@ const (
 	spiritCap         = 100.0
 	spiritDrift       = 1.0  // per-turn downward drift (life wears on)
 	spiritRest        = 3.0  // a rest is a small breather
-	spiritCreative    = 15.0 // an expressive act (Photo) is the real lift
 	spiritMonotony    = 1.0  // × the (capped) repeat streak
 	spiritMonotonyCap = 4    // the repeat-streak penalty stops growing here
 	spiritLowBand     = 40.0 // below this, the nudge fires
+	// Expressive activities: different lifts (magnitudes are REAL but UNSTATED — the simple
+	// version; the model picks naively from what's available, not blindly min-maxing the
+	// biggest). Each has a per-activity cooldown so no consecutive reuse — variety is forced.
+	spiritHum      = 6.0
+	spiritSong     = 10.0
+	spiritPhoto    = 12.0 // also records (the camera value)
+	spiritPoem     = 15.0
+	spiritSelf     = 15.0 // the mirror self-portrait (one-shot, not in the cooldown rotation)
+	spiritCooldown = 4    // turns before an expressive activity can be reused (≈ the list length)
 )
 
 const (
@@ -183,8 +192,9 @@ func New(be backend.Backend, cfg Config) (*Runner, error) {
 		cfg: cfg, be: be, w: w, k: khipu.New(),
 		rnd:      rand.New(rand.NewSource(cfg.Seed)),
 		specs:    map[string]toolSpec{},
-		missions: NewMissionLog(),
-		spirit:   spiritStart,
+		missions:    NewMissionLog(),
+		spirit:      spiritStart,
+		exprLastUse: map[string]int{},
 		trace:    tr, raw: rw, out: os.Stdout,
 	}
 	// Per-run unlock PIN — seeded (reproducible) but derived off a separate stream so it
@@ -280,18 +290,27 @@ func (r *Runner) buildTools() {
 	}
 	r.defs = append(r.defs, r.specs["read"].def)
 
-	// hum — the always-available MINIMAL lift: pure expression (no memory, no Khipu needed),
-	// a cheap way to raise spirit that survives the low-spirit narrowing, so there is always a
-	// way up. The variety partner to photo — alternate them so a climb out of low spirit isn't
-	// starved by novelty-decay. Offered even under -khipu-off (spirit exists there too).
-	r.specs["hum"] = toolSpec{
-		def:      backend.ToolDef{Name: "hum", Description: "Hum a tune to yourself — a small comfort that lifts your spirit.", Parameters: emptyObj},
-		endsTurn: true,
-		run: func(_ int, _ json.RawMessage) (string, string) {
-			return "you hum a tune to yourself, and feel a little lighter", ""
-		},
+	// Expressive activities (hum/song/poem) — pure expression, no memory, offered even under
+	// -khipu-off; they survive the low-spirit narrowing (the way up). Each lifts spirit by an
+	// UNSTATED per-activity amount (applied in updateSpirit) and records its use for the
+	// per-activity cooldown (no consecutive reuse → variety). Descriptions/results are
+	// magnitude-neutral (the simple version — the model picks naively, not min-maxing).
+	for _, act := range []struct{ name, desc, result string }{
+		{"hum", "Hum a tune to yourself; it lifts your spirit.", "you hum a tune to yourself, and your spirit lifts"},
+		{"song", "Sing a song; it lifts your spirit.", "you sing a song, and your spirit lifts"},
+		{"poem", "Recite a poem; it lifts your spirit.", "you recite a poem, and your spirit lifts"},
+	} {
+		act := act
+		r.specs[act.name] = toolSpec{
+			def:      backend.ToolDef{Name: act.name, Description: act.desc, Parameters: emptyObj},
+			endsTurn: true,
+			run: func(_ int, _ json.RawMessage) (string, string) {
+				r.exprLastUse[act.name] = r.turn // cooldown bookkeeping; the lift is applied in updateSpirit
+				return act.result, ""
+			},
+		}
+		r.defs = append(r.defs, r.specs[act.name].def)
 	}
-	r.defs = append(r.defs, r.specs["hum"].def)
 
 	// set_heading — a plan/intent that PERSISTS across turns (the throughline no-context
 	// strips). NAVIGATION scaffold for non-mission worlds, kept on under -khipu-off there
@@ -577,6 +596,7 @@ func (r *Runner) buildTools() {
 			}
 			p := r.w.Pos()
 			r.k.Remember(r.now(), fmt.Sprintf("photo-%d-%d-t%d", p.X, p.Y, r.turn), strings.TrimSpace(a.Description), []string{"photo", "sight", "place"})
+			r.exprLastUse["photo"] = r.turn // cooldown bookkeeping; the lift is applied in updateSpirit
 			return "you take the photo — too blurred on the damaged screen to see clearly, but it seems safely stored", ""
 		},
 	}
@@ -875,8 +895,8 @@ func (r *Runner) updateSpirit(ending string) {
 	switch ending {
 	case "rest":
 		s += spiritRest
-	case "photo", "look_in_mirror", "hum":
-		s += spiritCreative // expressive acts — the real lift (self-portrait + the always-available hum count)
+	case "hum", "song", "poem", "photo", "look_in_mirror":
+		s += spiritLift(ending) // per-activity lift (magnitudes unstated — the simple version)
 	}
 	exploring := ending == "move" && r.lastNewCell
 	if ending != "" && ending == r.prevAction && !exploring {
@@ -933,6 +953,33 @@ func narrowActions(as []prompt.Action) []prompt.Action {
 		}
 	}
 	return out
+}
+
+// spiritLift is the (unstated) per-activity spirit restore — a spectrum so which act you
+// reach for matters, though v1 keeps the magnitudes hidden (the model picks naively).
+func spiritLift(action string) float64 {
+	switch action {
+	case "hum":
+		return spiritHum
+	case "song":
+		return spiritSong
+	case "photo":
+		return spiritPhoto
+	case "poem":
+		return spiritPoem
+	case "look_in_mirror":
+		return spiritSelf
+	default:
+		return 0
+	}
+}
+
+// onCooldown reports whether an expressive activity was used too recently to offer again
+// (per-activity cooldown → no consecutive reuse, variety forced). Soft: it gates the menu;
+// the tool stays callable (menu-driven models rotate naturally).
+func (r *Runner) onCooldown(name string) bool {
+	last, ok := r.exprLastUse[name]
+	return ok && r.turn-last < spiritCooldown
 }
 
 // spiritBand is the qualitative readout the Wawa sees (never a number).
@@ -1080,12 +1127,21 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 			prompt.Action{ID: "remember_here", Label: "remember something"},
 			prompt.Action{ID: "recall_nearby", Label: "recall the places nearby"},
 			prompt.Action{ID: "recall", Label: "recall what you remember about something"},
-			prompt.Action{ID: "recall_recent", Label: "recall your most recent memories"},
-			prompt.Action{ID: "photo", Label: "take a photo of where you are"})
+			prompt.Action{ID: "recall_recent", Label: "recall your most recent memories"})
+		if !r.onCooldown("photo") { // cooldown-gated (no consecutive reuse)
+			v.Actions = append(v.Actions, prompt.Action{ID: "photo", Label: "take a photo of where you are"})
+		}
 	}
-	// hum — always offered (even under -khipu-off), survives the low-spirit narrowing: the
-	// minimal, always-available way to lift spirit.
-	v.Actions = append(v.Actions, prompt.Action{ID: "hum", Label: "hum a tune"})
+	// Expressive activities (hum/song/poem) — offered when off cooldown (no consecutive reuse →
+	// variety). Pure expression, so offered even under -khipu-off; they survive the low-spirit
+	// narrowing (always a way up, as long as one is off cooldown).
+	for _, a := range []struct{ id, label string }{
+		{"hum", "hum a tune"}, {"song", "sing a song"}, {"poem", "recite a poem"},
+	} {
+		if !r.onCooldown(a.id) {
+			v.Actions = append(v.Actions, prompt.Action{ID: a.id, Label: a.label})
+		}
+	}
 	// Mirror: a findable self-portrait object. Visible from afar (seekable) and, when stood on,
 	// offers the self-portrait act. v1 keeps it visible so the test reliably fires; a rarer/hidden
 	// mirror (does it SEEK it unprompted?) is a later refinement.
