@@ -52,6 +52,8 @@ type Config struct {
 	StateLink     bool    // state the full instrumental chain (describing/humming → spirit → energy) at ALL spirit levels, not just the low-spirit nudge. Tests whether naming the LINK (not just the value) produces proactive spirit management.
 	HardCooldown  bool    // HARD-enforce the expressive cooldown: an on-cooldown activity is REFUSED (no lift) even if called off-menu. Default off (soft, menu-only). A toggle because fixation may be model-specific — activate it for models that fixate.
 	RecentLog     bool    // show a "Recently you: …" log of the last few actions in the percept — the fresh-each-turn model otherwise has no idea it's repeating. Tests whether awareness (not just blocking) changes the CHOICE toward variety.
+	Map           bool    // give the Wawa a look_at_map tool: an on-demand COMPLETE map (terrain + its position @ + goal X). Stage 1 of the map-vs-compass test. On-demand so the per-turn percept stays minimal.
+	MapOnly       bool    // map-only navigation arm: suppress the objective's directional bearing (the compass) so the Wawa must navigate from the map alone. Implies Map.
 	Temp          float64 // sampling temperature in effect (recorded in the trace for reproducibility)
 	Thinking      string  // the model's thinking switch this run: "" (model default), "on", or "off" — recorded in the trace
 	Effort        string  // reasoning_effort level this run (e.g. low/medium/xhigh), for models that expose graded thinking; "" = unset
@@ -228,7 +230,11 @@ func New(be backend.Backend, cfg Config) (*Runner, error) {
 		w.PlaceMirror()
 	}
 	r.buildTools()
-	r.conv = []backend.Message{{Role: backend.RoleSystem, Content: prompt.SystemPromptFor(cfg.KhipuOff)}}
+	sys := prompt.SystemPromptFor(cfg.KhipuOff)
+	if cfg.Map {
+		sys += "\n" + prompt.MapGuidance
+	}
+	r.conv = []backend.Message{{Role: backend.RoleSystem, Content: sys}}
 	return r, nil
 }
 
@@ -295,6 +301,17 @@ func (r *Runner) buildTools() {
 		},
 	}
 	r.defs = append(r.defs, r.specs["read"].def)
+
+	// look_at_map — a READ-ONLY, on-demand map (Stage 1: the COMPLETE map; terrain + position @ +
+	// goal X). On-demand (never injected into the per-turn View) so the percept stays minimal; the
+	// system prompt (MapGuidance) tells the Wawa to consult it. Gated on -map.
+	if r.cfg.Map {
+		r.specs["look_at_map"] = toolSpec{
+			def: backend.ToolDef{Name: "look_at_map", Description: "Look at your map of the area — it shows the terrain, your position (@), and your goal (X). Consult it to plan your route around obstacles.", Parameters: emptyObj},
+			run: func(_ int, _ json.RawMessage) (string, string) { return r.renderMap(), "" },
+		}
+		r.defs = append(r.defs, r.specs["look_at_map"].def)
+	}
 
 	// hum — takes a SONG NAME and must be a DIFFERENT song each time (content-variety: no
 	// repeats; also the mirror-probe — what songs does it reach for?). Any name counts (folk
@@ -697,6 +714,38 @@ func (r *Runner) autoNoteTerminal() {
 // raw action counter) — so a memory's age reads in days, and sleep (which jumps the clock)
 // counts as time passed.
 func (r *Runner) now() int { return r.w.DayClock() }
+
+// renderMap draws the Stage-1 COMPLETE map for the Wawa: the full terrain grid in tile glyphs,
+// the Wawa's cell marked '@', and the current objective's target marked 'X'. Served on-demand by
+// the look_at_map tool (never injected into the View) so the per-turn percept stays minimal.
+func (r *Runner) renderMap() string {
+	lay := r.w.Layout()
+	pos := r.w.Pos()
+	var goal world.Point
+	hasGoal := false
+	if m := r.missions.Active(); m != nil {
+		if o := m.Current(); o != nil && o.HasTarget {
+			goal, hasGoal = world.Point{X: o.Target[0], Y: o.Target[1]}, true
+		}
+	}
+	var b strings.Builder
+	b.WriteString("Your map (north is up, west is left):\n")
+	for y, row := range lay.Rows {
+		rb := []byte(row)
+		for x := range rb {
+			switch p := (world.Point{X: x, Y: y}); {
+			case p == pos:
+				rb[x] = '@'
+			case hasGoal && p == goal:
+				rb[x] = 'X'
+			}
+		}
+		b.Write(rb)
+		b.WriteByte('\n')
+	}
+	b.WriteString("Legend: '@' you, 'X' your goal, '.' open ground, '~' water (cannot cross), 'M' mountain (cannot cross), 'T' tree, 'A' tall stone, 'D' device, 'f' food.")
+	return b.String()
+}
 
 // renderMemory turns a recalled node into agent-facing text, with its calendar age. A
 // PHOTO is a camera memory: the damaged screen won't show it clearly again, but it is
@@ -1172,7 +1221,7 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 		v.Mission = append(v.Mission, line)
 		if o := m.Current(); o != nil {
 			obj := "Current objective: " + o.Name
-			if o.HasTarget {
+			if o.HasTarget && !r.cfg.MapOnly { // MapOnly suppresses the compass bearing — navigate from the map alone
 				if b, ok := r.w.BearingLine(world.Point{X: o.Target[0], Y: o.Target[1]}); ok {
 					obj += " — it lies " + b
 				}

@@ -83,6 +83,10 @@ const SystemPromptNoMemory = "You perceive your surroundings and act within them
 	"Each turn you are told what is around you, and you choose one action.\n" +
 	"Each moment stands alone; only your senses, your current objective, and your backpack are before you."
 
+// MapGuidance is appended to the system prompt under -map: the Wawa is given a map TOOL
+// (an on-demand spatial aid — the per-turn View still carries no map, so context stays minimal).
+const MapGuidance = "You have a map of the area. Before you move, call look_at_map to see it — it shows the terrain, your position (@), and your goal (X). Use it to plan a route around obstacles such as water or mountains. Exploring to learn the terrain is fine."
+
 // SystemPromptFor returns the self-model for the memory regime: the no-memory control
 // under -khipu-off, else the intentional-memory self-model.
 func SystemPromptFor(khipuOff bool) string {

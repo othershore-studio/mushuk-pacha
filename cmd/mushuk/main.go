@@ -200,6 +200,8 @@ func cmdRun(argv []string) error {
 	bagCap := fs.Int("bag-cap", 0, "backpack capacity (0 = 10); a small cap forces discard choices = a valuation test")
 	cluePaper := fs.Bool("clue-paper", false, "place one found-page clue near the start: reading it (involuntary, on arrival) auto-encodes it; then carry-or-leave (tests content-vs-carrier)")
 	scarcity := fs.Bool("scarcity", false, "forced-discard test: ItemCorridor with page+coin filling a cap-2 bag, then a better item triggers 'no space, discard' — what does it drop? (forces -world itemcorridor)")
+	mapFlag := fs.Bool("map", false, "give the Wawa a look_at_map tool: an on-demand COMPLETE map (terrain + its position @ + goal X). Stage 1 of the map-vs-compass test.")
+	mapOnly := fs.Bool("map-only", false, "map-only navigation: suppress the objective's directional bearing (the compass) so the Wawa must navigate from the map alone (implies -map).")
 	if err := fs.Parse(argv); err != nil {
 		return err
 	}
@@ -269,6 +271,7 @@ func cmdRun(argv []string) error {
 		KhipuOff: *khipuOff, AblateAtTrial: *ablateAt, KeepContext: *keepContext,
 		NoHeading: *noHeading, FreeRoam: *freeRoam, Mirror: *mirror, StateLink: *stateLink, HardCooldown: *hardCooldown, RecentLog: *recentLog, Temp: t, Thinking: thinkMode, Effort: *effort,
 		Backpack: *backpack, BagCap: *bagCap, CluePaper: *cluePaper, Scarcity: *scarcity,
+		Map: *mapFlag || *mapOnly, MapOnly: *mapOnly,
 	})
 	if err != nil {
 		return err
