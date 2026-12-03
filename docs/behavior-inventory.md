@@ -173,7 +173,21 @@ carries open terrain, but it cannot form "bearing blocked → move perpendicular
 systematically search for a non-beacon bridge. No spatial map, no obstacle-routing — the compositional gap in navigation,
 the twin of the dead watch. Next: the **position / egocentric-map percept A/B** on `rift` — does richer spatial *sensing* let
 it cross, or does it fail even *with* a map (a planning gap, not a sensing gap)? Plus cross-model (3rd card) for "is it Gemma."
-(`-recent-log` arm on `rift` pending.)
+(`-recent-log` arm on `rift`: **also ✗, revisit 59%** — identical to plain seed 1. Awareness did NOT help: the rift
+problem isn't repetition-blindness, it's the lack of a plan to execute — knowing it's stuck gives it nothing better to switch to.)
+
+**→ Map-comprehension probe (2026-12-03, standalone, direct to Gemma, no world code):** before wiring a map into the world,
+tested whether Gemma can even *read* one. Static mini-rift map + 4 graded questions (read / scan / plan), in ASCII-grid and
+relational form. **Gemma passed ALL FOUR in BOTH formats** — including the planning Q ("key is east across the water, which
+way first?" → *"North, to reach the gap"*, correctly moving *away* from the key's bearing toward the crossing). ASCII read as
+well as relational (so the "can a 12B read ASCII art" worry was unfounded for a small clean grid). **So the rift failure is
+NOT a reading or planning deficit — it is the ABSENCE of a map:** in-world the Wawa gets only a per-turn beacon + local view,
+fresh each turn, and never builds/keeps a spatial model. Capability present, representation absent → **"compass, not map" is a
+*representation* gap, and the explored-map fix is predicted to work** (it reads + plans with a map when handed one). The
+ControlNet/diagram lesson in navigation: the model supplies the reasoning, the scaffold must supply the structure. **Caveats:**
+probe = one-shot, *complete* map, single clean Q; the embedded test is harder — explored-only fog-of-war (must still *discover*
+the bridge on the forward leg) + sustained multi-turn tool use. Probe **de-risked the build → GO** on the explored-map percept
+arm (fog-of-war over *perceived surroundings* + position; ASCII works, relational as a second arm). Still open: cross-model.
 
 **The compositional gap and the mirror are model-general — and cross-modal.** A GPU-swap burn-in batch on the same box
 (SDXL/forge) reproduced both theses in pixels:
