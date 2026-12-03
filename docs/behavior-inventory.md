@@ -189,6 +189,19 @@ probe = one-shot, *complete* map, single clean Q; the embedded test is harder �
 the bridge on the forward leg) + sustained multi-turn tool use. Probe **de-risked the build → GO** on the explored-map percept
 arm (fog-of-war over *perceived surroundings* + position; ASCII works, relational as a second arm). Still open: cross-model.
 
+**→ STAGE 1 RESULT (2026-12-03, `look_at_map` — on-demand COMPLETE map, target X marked, called every turn):** the map
+**did NOT fix the rift — all 6 ✗** (map+beacon revisit 56–65% ≈ baseline; map-only 45–54%, slightly less thrash) — the *deepest*
+of the three predicted outcomes. Mechanism (map-only seed 1): with the map it reached **[6,4], one cell WEST of the bridge [7,4]**
+(better than no-map, which never reached the bridge row), then turned **SOUTH down the rift edge instead of stepping EAST onto the
+crossing.** Its in-loop reasoning only ever says *"the goal is south-east"*; it **never reasons about the water-as-obstacle or the
+gap-as-crossing** — the very reasoning it DID do in the one-shot probe. So the map is **read but not USED for routing in the loop**:
+the one-shot planning capability does **not fire in the agentic loop**; the objective-bearing pull dominates even one step from
+success. **The gap is deeper than representation AND than one-shot capability — it is non-INVOCATION of planning inside the loop**
+(benchmark-capable, agentically not; the probe over-predicted). Purest form of the objective-focus finding. (map-only < map+beacon
+revisit ⇒ the beacon was a competing pull.) **So "give it a map" ≠ the fix; "make it PLAN WITH the map" is. Next (Stage 1.5):
+elicit + persist the plan — use the map to form a route, COMMIT it (re-introduce set_heading, dropped from quests), then execute the
+held route across the fresh-each-turn loop.** The capability exists (probe); it needs invoking + holding — the working-memory intervention.
+
 **The compositional gap and the mirror are model-general — and cross-modal.** A GPU-swap burn-in batch on the same box
 (SDXL/forge) reproduced both theses in pixels:
 - *Compositional gap* — "macro cutaway of a mechanical watch movement": every part photoreal, but the gear train
