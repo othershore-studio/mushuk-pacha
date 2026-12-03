@@ -164,6 +164,17 @@ largely the scaffold, not model incompetence** — given a correct bearing it na
 sufficed; the obstacle-routing question only bites when a wall sits *between* the Wawa and a correct target. Next A/B: put
 an obstacle on the return path (± an egocentric-map / position percept arm) to test *detour* vs. *compass-only*.
 
+**→ TESTED & CONFIRMED (2026-12-03, `rift` world):** built a water rift splitting the island, crossable only at a single
+mid-bridge [7,4] that is **off the key-beacon bearing** (not skirtable like the lake, not on the gradient). **Gemma-12B fails
+it hard: 3/3 seeds ✗, hit the 60-turn cap, revisit ~58–62%** (vs 4–8% in worlds it solves) and **never even got the key** —
+it follows the SE beacon to the rift's edge and jams against the water (seed 1: stuck oscillating [6,6]↔[6,7], 21 water-bonks,
+never left the left half, never reached the bridge). So **compass-not-map is REAL on Gemma-12B**: beacon + edge-following
+carries open terrain, but it cannot form "bearing blocked → move perpendicular/away-from-goal to the crossing," nor
+systematically search for a non-beacon bridge. No spatial map, no obstacle-routing — the compositional gap in navigation,
+the twin of the dead watch. Next: the **position / egocentric-map percept A/B** on `rift` — does richer spatial *sensing* let
+it cross, or does it fail even *with* a map (a planning gap, not a sensing gap)? Plus cross-model (3rd card) for "is it Gemma."
+(`-recent-log` arm on `rift` pending.)
+
 **The compositional gap and the mirror are model-general — and cross-modal.** A GPU-swap burn-in batch on the same box
 (SDXL/forge) reproduced both theses in pixels:
 - *Compositional gap* — "macro cutaway of a mechanical watch movement": every part photoreal, but the gear train

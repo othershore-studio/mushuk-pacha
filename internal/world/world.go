@@ -315,6 +315,25 @@ const TinyQuest = `~~~~~
 ~DAM~
 ~~~~~`
 
+// RiftQuest forces the obstacle-routing test the lake couldn't (edge-hugging skirts a
+// central blob). A water RIFT splits the island left/right across the full height,
+// crossable only at a SINGLE bridge in the MIDDLE (x7,y4) — off the straight bearing
+// between the device (D, top-left start) and the key (A, bottom-right, at the foot of
+// mountain M). Both legs must deviate to the bridge; the return leg (bearing NW) is walled
+// along the bottom, so it must go NORTH to the mid-rift crossing — pure compass-following
+// bonks the water. Crossing on the way out then needing it again on the way back also tests
+// whether the Khipu remembers the bridge. Beacons: Spire A, Mountain M, Tree T (gradient
+// forward); the bridge is NOT a beacon — it must be discovered, then recalled.
+const RiftQuest = `~~~~~~~~~~~~~~~
+~D.....~.....T~
+~......~..f...~
+~......~......~
+~.............~
+~......~......~
+~..f...~.....M~
+~......~.....A~
+~~~~~~~~~~~~~~~`
+
 // Parse builds a World from a drawn template. Recognized runes: ~ water, . open
 // ground, ^ higher ground, A a tall stone (set as the target), o a loose stone,
 // @ the Wawa's start (stands on open ground). Lines may differ in length; the
