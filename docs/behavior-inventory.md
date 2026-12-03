@@ -138,3 +138,44 @@ Energy (eat/rest), **day/night sun clock** (night → only sleep/wait; sleep adv
 - **Dead helpers** left defined-unused (`autoNoteTerminal`, `homeVectorLine`, `journalPlace`, `cue`, Runner `commitName/commitLabel`) — harmless, remove in a later tidy.
 - **Fresh baseline** — the new system is the honest-memory world (the #1 experiment); re-baseline the roster under it.
 - **Inti** — a mission/objective panel (the viewer shows `trace.world.mission`; a dedicated panel is pending).
+
+---
+
+## Cross-modal findings (2026-12-03 session)
+
+**⚠ Scaffold confound — the auto-grant quest objective never advances (taints the return-leg "navigation gap").**
+In auto-grant mode (no `-backpack`), the key is granted inside the world move handler (`world.go:1169`), but the
+MissionLog advances only on *backpack* pickup (`run.go:472`) and on `unlock` (`run.go:435`) — **not** on auto-grant
+pickup (`run.go:~829` only records `keyTurn`). So after taking the key the percept keeps showing, first and most
+prominently, *"Current objective: fetch the key…"* (bearing back at the key cell / mountain) instead of *"return to
+the device."* The Wawa's post-key fixation (hammering the mountain) is therefore **largely rational obedience to a
+stale objective**, not a pure navigation failure — the return-leg compositional-gap evidence is **confounded** until
+this is fixed. Fix: call `r.missions.CompleteActiveObjective()` at the auto-grant pickup site, mirroring the backpack
+path; then re-run the clean quest test. Postswap runs (seed 1, temp 0.3, auto-grant): baseline ✗ revisit 18% key@20;
+`-recent-log` ✗ revisit 14% key@18 — awareness cut repetition a little and displaced the Wawa off the stuck tile, but
+could not escape the stale objective. **Awareness can't out-vote a wrong objective.**
+
+**FIXED & verified (2026-12-03):** guarded `CompleteActiveObjective()` added at `run.go:829` (auto-grant only, `!KeyIsItem`,
+so the backpack path at `run.go:472` is not double-advanced). Clean re-run (seed 1, temp 0.3, auto-grant): **✓ reached in
+39 turns, revisit 8%** (was ✗ / 18%). At pickup the objective flipped to *"Return to the device … north-west"* and the Wawa
+walked home and unlocked (one momentum-bonk north at t18, then straight home). **So the "return-leg navigation gap" was
+largely the scaffold, not model incompetence** — given a correct bearing it navigates open terrain fine. **Caveat — the
+`compass-not-map` limit is still UNTESTED:** this return path was obstacle-free (N then W), so greedy bearing-following
+sufficed; the obstacle-routing question only bites when a wall sits *between* the Wawa and a correct target. Next A/B: put
+an obstacle on the return path (± an egocentric-map / position percept arm) to test *detour* vs. *compass-only*.
+
+**The compositional gap and the mirror are model-general — and cross-modal.** A GPU-swap burn-in batch on the same box
+(SDXL/forge) reproduced both theses in pixels:
+- *Compositional gap* — "macro cutaway of a mechanical watch movement": every part photoreal, but the gear train
+  doesn't mesh or transmit (a still-life of watch-shaped objects, not a mechanism). Same failure as the stuck Wawa —
+  local parts right, global causal structure never composed. Knowledge (part appearance) without wisdom (the composed
+  causal chain). **Cannot be prompted out**; structure must be imposed externally (a real diagram via ControlNet),
+  exactly as the Wawa needs a correct objective from the scaffold. *The model supplies surface; the scaffold supplies structure.*
+- *Mirror = frequency distribution* — "spectacled bear" regressed to the modal black bear, dropping the species-defining
+  eye-rings (rare subject pulled toward the common mode); "Cure girl" (typo for *cute*) → Precure pink magical-girl ×3
+  (common association dominating). Same mechanism, opposite directions; the corpus-average shows through both. Over-specify
+  the off-mode trait to recover a rare subject. The mirror is cross-modal.
+
+**Meta-lesson (two systems, one afternoon):** twice, "the model is broken/obsessed" was really **the input surface
+mis-stating the task, faithfully obeyed** — the stale objective (mushuk) and the "Cure" typo (SDXL). Suspect the surface
+before the model. (Direct extension of the tool-surface = decision-surface rule.)

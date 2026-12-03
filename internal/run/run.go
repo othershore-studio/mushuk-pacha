@@ -829,6 +829,15 @@ func (r *Runner) Run(ctx context.Context) error {
 		if !hadKey && r.w.HasKey() { // quest: mark when the key was taken (splits forward/return legs)
 			hadKey, keyTurn = true, r.turn-trialStart
 			r.printf("\n🔑 key taken at turn %d — now return to the device\n", keyTurn)
+			// Advance the mission to objective 2 (return & unlock). In KEY-AS-ITEM mode the
+			// backpack pick_up handler already did this; but in AUTO-GRANT mode the key is
+			// granted inside the world move handler, so the pickup handler never ran and the
+			// objective would otherwise stay stuck on "fetch the key" — pointing the Wawa back
+			// at the mountain it already reached. Advance here for auto-grant only (guarded by
+			// !KeyIsItem to avoid double-advancing the backpack path).
+			if r.missions != nil && !r.w.KeyIsItem() {
+				r.missions.CompleteActiveObjective()
+			}
 			// (No held-heading flip: set_heading is gone from quests, and the mission's
 			// objective-2 text — "return to the device and unlock it with the PIN" — is the
 			// standing return signal, shown with its own bearing once the key is in hand.)
