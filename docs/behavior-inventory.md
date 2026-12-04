@@ -258,3 +258,43 @@ logic, not the model.)
 
 **Caveats:** `-crossobj` points the bearing *at* the crossing, so it does NOT test "discover the hidden bridge + recall it" (the
 Khipu-discovery challenge) — that's the harder no-bearing / fog-of-war arm. n = seeds 1–4, one world; cross-model still open.
+
+---
+
+**→ STAGE 3 / FOG-OF-WAR (2026-12-04 — the honest "discover + recall the crossing" arms, and the unified result).**
+`-crossobj` points the bearing *at* the crossing, so it never tested discovery or recall. Three FoW arms did:
+
+- **`-cross-blind` (crossobj with NO bearing — "cross the river, *find a way*") + `-diag`: forward 3/3, return 0/3.** Blind
+  discovery **works** on the forward leg — the objective reframe + the local crossing-hint let it explore, recognize, and cross,
+  reaching the key all three (a positive surprise). But the **return failed every time**: with no bearing the blind cross-phase
+  removes the destination anchor, and the far-side **Tree beacon captures the greedy drive** (final [12,1], one cell from the
+  Tree). Forward survived only because the key-bearing had *opposed* the Tree; the return, bearing-stripped, had nothing to
+  resist it. Trajectory confirms **beacon, not budget**: crossed turn ~16–19 of 79, reached the key, advanced to "return,"
+  re-injected the crossing — then drifted to the Tree with ~40 turns to spare.
+- **`-fow-map` alone (an explored map that fills in + persists, destination bearing kept): 0/3 forward, 74–78% revisit — but
+  `map_consults` 5–20.** It *looked* at the map, a lot, and still never crossed — because an explored map is purely a RECALL aid
+  and there was nothing to recall: no `-crossobj` to *invoke* crossing-behavior (key-bearing charges the wall), and the crossing
+  was never *discovered* (never explored to row 4), so it was never *on* the map. Looking at a map that lacks the answer can't
+  produce it. **Memory alone doesn't navigate** — it needs a prior discovery to hold AND an objective to invoke the routing.
+- **`-cross-blind -diag -fow-map` (discovery forward + the crossing now recorded for the return): forward 3/3, return 0/3 — and
+  `map_consults` dropped to 1–3.** The decisive isolation. The crossing *was* on an earned map it *needed*, and it got
+  **beacon-captured on the return anyway** (final [12,1] again). The tell: it consulted the **useless** map *more* (5–20, flailing
+  while stuck) than the **useful** one (1–3, when recall would have saved the return). **Consultation tracks confusion, not
+  utility — the model does not strategically deploy its memory when it would help.**
+
+**THE UNIFIED FINDING (six arms): the model reliably follows a bearing, and will NOT self-invoke any cognitive procedure that
+isn't the bearing.** Plan a detour (detour line → reasons about it, doesn't act), use local perception to route (diag → never
+approaches the gap), recall spatial memory to route (fow-map → barely consults when it matters) — all fail. **Only
+waypoint-with-bearing (`-crossobj`, 4/4) works, because it converts the procedure's OUTPUT into a bearing the greedy drive already
+follows.** So the missing capability is **not representation, perception, or memory — it is the self-directed INVOCATION of a
+cognitive step.** Supply the step's output as a gradient and the model executes flawlessly; ask it to *run* the step and it won't.
+The jagged-child executive-function gap, located exactly: it has the knowledge, the percept, and even the memory, and still needs
+the *act* handed to it as a direction. (This is Stage 1's "non-invocation of planning in the loop" generalized from *plan* to
+*plan / perceive / recall* — one gap, three faces.)
+
+**Free-roam implication:** "explore" as an instruction will no more self-invoke exploration than "recall" self-invoked the map.
+Open-ended exploration will need the drive **converted into a bearing-like signal** — a novelty/curiosity gradient (steer toward
+unseen cells), not a word. Same mechanism; the engineered-curiosity branch is the one the data points to.
+
+**Caveats:** n = seeds 1–3 per arm, one world (rift), one model (26B-A4B-QAT); cross-model still open (does a bigger model
+self-invoke?). The waypoint result (`-crossobj`, 4/4) stands as the lone reliable solver.

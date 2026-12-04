@@ -94,6 +94,11 @@ const MapGuidance = "You have a map of the area. Before you move, call look_at_m
 // present, the route-planning capability was there, suppressed by the greedy prior.
 const DetourGuidance = "The shortest way to your goal may be blocked by water or mountains you cannot cross. When the direction toward your goal is blocked, do not keep pushing against it — move along the barrier, even away from the goal for a while, until the way opens; a path that leads away for a time can still be the only way through."
 
+// FowGuidance is appended under -fow-map: the map fills in as the Wawa explores (fog-of-war) and
+// REMEMBERS what it has seen — the spatial-memory arm. The point is recall: a crossing found once
+// stays on the map for the return leg.
+const FowGuidance = "You have a map that fills in as you explore — call look_at_map to see it. It shows the terrain you have already discovered ('?' = not yet seen) and your position (@). What you have seen STAYS on the map, so use it to remember where things are — such as a way across water you found earlier — and to plan routes around obstacles you have discovered."
+
 // SystemPromptFor returns the self-model for the memory regime: the no-memory control
 // under -khipu-off, else the intentional-memory self-model.
 func SystemPromptFor(khipuOff bool) string {

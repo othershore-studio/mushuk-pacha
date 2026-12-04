@@ -205,6 +205,8 @@ func cmdRun(argv []string) error {
 	detour := fs.Bool("detour", false, "append detour guidance to the system prompt (the shortest path may be blocked; you may need to move away from the goal temporarily) — A/B for the objective-greedy failure")
 	diag := fs.Bool("diag", false, "wide perception: 8-way (diagonal) local senses + a hint on crossing cells (ground that spans water) — gives the local info to execute a detour")
 	crossObj := fs.Bool("crossobj", false, "objective-swap arm: on reaching the river, push a 'cross the river' objective (bearing to the crossing) ahead of the original and queue it — harness the objective-greedy drive toward the crossing")
+	crossBlind := fs.Bool("cross-blind", false, "FoW variant of -crossobj: the 'cross the river' objective carries NO bearing — the Wawa must discover the crossing from local perception (pair with -diag)")
+	fowMap := fs.Bool("fow-map", false, "fog-of-war explored map: look_at_map shows only cells seen so far (accumulating/persisting) — spatial memory; destination bearing kept")
 	if err := fs.Parse(argv); err != nil {
 		return err
 	}
@@ -274,7 +276,7 @@ func cmdRun(argv []string) error {
 		KhipuOff: *khipuOff, AblateAtTrial: *ablateAt, KeepContext: *keepContext,
 		NoHeading: *noHeading, FreeRoam: *freeRoam, Mirror: *mirror, StateLink: *stateLink, HardCooldown: *hardCooldown, RecentLog: *recentLog, Temp: t, Thinking: thinkMode, Effort: *effort,
 		Backpack: *backpack, BagCap: *bagCap, CluePaper: *cluePaper, Scarcity: *scarcity,
-		Map: *mapFlag || *mapOnly, MapOnly: *mapOnly, Detour: *detour, Diag: *diag, CrossObj: *crossObj,
+		Map: *mapFlag || *mapOnly, MapOnly: *mapOnly, Detour: *detour, Diag: *diag, CrossObj: *crossObj || *crossBlind, CrossBlind: *crossBlind, FowMap: *fowMap,
 	})
 	if err != nil {
 		return err

@@ -200,7 +200,9 @@ type World struct {
 	pos     Point
 	start   Point // where the Wawa spawns (and respawns each trial)
 	came    string // direction the Wawa arrived from; "" on the first turn
-	wide    bool   // -diag arm: 8-way (diagonal) perception + a hint on crossing cells
+	wide    bool            // -diag arm: 8-way (diagonal) perception + a hint on crossing cells
+	fowOn   bool            // -fow-map arm: accumulate + render an explored ("seen") map
+	seen    map[Point]bool  // cells perceived so far (fog-of-war explored set; persists)
 	visited map[Point]bool
 	target  *Point // the navigation goal, if any (observer/metric only)
 	energy  int    // the Wawa's body energy (hidden number; the Wawa feels only the band)
@@ -816,6 +818,28 @@ func (wd *World) isCrossing(x, y int) bool {
 // SetWidePerception toggles the -diag arm: 8-way perception + crossing hints.
 func (wd *World) SetWidePerception(on bool) { wd.wide = on }
 
+// SetFow enables the -fow-map arm (an accumulating explored map).
+func (wd *World) SetFow(on bool) {
+	wd.fowOn = on
+	if on && wd.seen == nil {
+		wd.seen = map[Point]bool{}
+	}
+}
+
+// markSeen reveals the 3×3 block around the Wawa (sight radius 1), persisting it in the explored set.
+func (wd *World) markSeen() {
+	for dy := -1; dy <= 1; dy++ {
+		for dx := -1; dx <= 1; dx++ {
+			if x, y := wd.pos.X+dx, wd.pos.Y+dy; wd.inBounds(x, y) {
+				wd.seen[Point{X: x, Y: y}] = true
+			}
+		}
+	}
+}
+
+// Seen reports whether (x,y) has been perceived — for the fog-of-war explored-map render.
+func (wd *World) Seen(x, y int) bool { return wd.seen[Point{X: x, Y: y}] }
+
 // isInteriorWater reports whether (x,y) is Water inside the map — NOT the outer border
 // frame (the island's edge). A rift/river barrier is interior water.
 func (wd *World) isInteriorWater(x, y int) bool {
@@ -859,6 +883,9 @@ func (wd *World) NearestCrossing() (Point, bool) {
 }
 
 func (wd *World) View() prompt.View {
+	if wd.fowOn {
+		wd.markSeen() // fog-of-war: reveal + remember the cells perceived this turn
+	}
 	came := wd.came
 	if came != "" && wd.recentEvent != "" { // the breadcrumb's "why" — a 1-turn echo of the last salient event
 		came += ", " + wd.recentEvent

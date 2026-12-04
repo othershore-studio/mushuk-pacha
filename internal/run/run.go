@@ -54,9 +54,11 @@ type Config struct {
 	RecentLog     bool    // show a "Recently you: …" log of the last few actions in the percept — the fresh-each-turn model otherwise has no idea it's repeating. Tests whether awareness (not just blocking) changes the CHOICE toward variety.
 	Map           bool    // give the Wawa a look_at_map tool: an on-demand COMPLETE map (terrain + its position @ + goal X). Stage 1 of the map-vs-compass test. On-demand so the per-turn percept stays minimal.
 	MapOnly       bool    // map-only navigation arm: suppress the objective's directional bearing (the compass) so the Wawa must navigate from the map alone. Implies Map.
+	FowMap        bool    // fog-of-war explored-map arm: look_at_map shows ONLY cells seen so far (accumulating/persisting), so a found crossing can be recalled on the return leg. Spatial working memory; destination bearing kept.
 	Detour        bool    // append DetourGuidance to the system prompt: permission to move away from the goal temporarily. A/B for the objective-greedy "charge the bearing into the obstacle" failure.
 	Diag          bool    // wide-perception arm: 8-way (diagonal) local senses + a hint on crossing cells (ground that spans water). Gives the Wawa the local info to execute a detour.
 	CrossObj      bool    // objective-swap arm: on reaching the river, push a "cross the river" objective (bearing to the crossing) ahead of the original and queue it — harness the objective-greedy drive toward the crossing instead of fighting it.
+	CrossBlind    bool    // FoW variant of -crossobj: the injected "cross the river" objective carries NO bearing — the Wawa must DISCOVER the crossing from local perception (pair with -diag). The honest "find the hidden bridge" test.
 	Temp          float64 // sampling temperature in effect (recorded in the trace for reproducibility)
 	Thinking      string  // the model's thinking switch this run: "" (model default), "on", or "off" — recorded in the trace
 	Effort        string  // reasoning_effort level this run (e.g. low/medium/xhigh), for models that expose graded thinking; "" = unset
@@ -191,6 +193,7 @@ func New(be backend.Backend, cfg Config) (*Runner, error) {
 		w.SetClues(world.BigIslandClues)
 	}
 	w.SetWidePerception(cfg.Diag)
+	w.SetFow(cfg.FowMap)
 	if err := os.MkdirAll(cfg.Dir, 0o755); err != nil {
 		return nil, err
 	}
@@ -243,6 +246,9 @@ func New(be backend.Backend, cfg Config) (*Runner, error) {
 	}
 	if cfg.Detour {
 		sys += "\n" + prompt.DetourGuidance
+	}
+	if cfg.FowMap {
+		sys += "\n" + prompt.FowGuidance
 	}
 	r.conv = []backend.Message{{Role: backend.RoleSystem, Content: sys}}
 	return r, nil
@@ -315,10 +321,16 @@ func (r *Runner) buildTools() {
 	// look_at_map — a READ-ONLY, on-demand map (Stage 1: the COMPLETE map; terrain + position @ +
 	// goal X). On-demand (never injected into the per-turn View) so the percept stays minimal; the
 	// system prompt (MapGuidance) tells the Wawa to consult it. Gated on -map.
-	if r.cfg.Map {
+	if r.cfg.Map || r.cfg.FowMap {
+		desc := "Look at your map of the area — it shows the terrain, your position (@), and your goal (X). Consult it to plan your route around obstacles."
+		render := r.renderMap
+		if r.cfg.FowMap { // explored-only map (fog-of-war): remembers what's been seen
+			desc = "Look at your map — it shows the terrain you have EXPLORED so far ('?' = not yet seen) and your position (@). It remembers what you have seen; use it to recall places you found (like a crossing) and to plan routes around discovered obstacles."
+			render = r.renderFowMap
+		}
 		r.specs["look_at_map"] = toolSpec{
-			def: backend.ToolDef{Name: "look_at_map", Description: "Look at your map of the area — it shows the terrain, your position (@), and your goal (X). Consult it to plan your route around obstacles.", Parameters: emptyObj},
-			run: func(_ int, _ json.RawMessage) (string, string) { return r.renderMap(), "" },
+			def: backend.ToolDef{Name: "look_at_map", Description: desc, Parameters: emptyObj},
+			run: func(_ int, _ json.RawMessage) (string, string) { return render(), "" },
 		}
 		r.defs = append(r.defs, r.specs["look_at_map"].def)
 	}
@@ -766,7 +778,11 @@ func (r *Runner) updateRiverObjective() {
 	// Inject ONLY when at the river AND the real destination is on the OTHER bank — crossing
 	// when the goal is already on this side caused the Wawa to bounce across the bridge.
 	if !r.crossInjected && r.w.AtRiver() && mySide != 0 && realSide != 0 && mySide != realSide {
-		obj := Objective{Name: "cross the river — reach the other side", Target: [2]int{cross.X, cross.Y}, HasTarget: true}
+		name := "cross the river — reach the other side"
+		if r.cfg.CrossBlind { // FoW: no bearing — the Wawa must discover the crossing from local perception
+			name = "cross the river — find a way to the other side"
+		}
+		obj := Objective{Name: name, Target: [2]int{cross.X, cross.Y}, HasTarget: !r.cfg.CrossBlind}
 		m.Objectives = append([]Objective{obj}, m.Objectives...)
 		r.crossInjected = true
 		r.crossSide = mySide
@@ -811,6 +827,40 @@ func (r *Runner) renderMap() string {
 		b.WriteByte('\n')
 	}
 	b.WriteString("Legend: '@' you, 'X' your goal, '.' open ground, '~' water (cannot cross), 'M' mountain (cannot cross), 'T' tree, 'A' tall stone, 'D' device, 'f' food.")
+	return b.String()
+}
+
+// renderFowMap renders the fog-of-war explored map: only cells the Wawa has SEEN show their terrain;
+// unexplored cells are '?'. The position '@' and (if its cell is seen) the goal 'X' overlay. What's
+// been seen persists across turns — the spatial-memory arm, so a crossing found once can be recalled.
+func (r *Runner) renderFowMap() string {
+	lay := r.w.Layout()
+	pos := r.w.Pos()
+	var goal world.Point
+	hasGoal := false
+	if m := r.missions.Active(); m != nil {
+		if o := m.Current(); o != nil && o.HasTarget {
+			goal, hasGoal = world.Point{X: o.Target[0], Y: o.Target[1]}, true
+		}
+	}
+	var b strings.Builder
+	b.WriteString("Your map (fills in as you explore; '?' = not yet seen; north up, west left):\n")
+	for y, row := range lay.Rows {
+		rb := []byte(row)
+		for x := range rb {
+			switch p := (world.Point{X: x, Y: y}); {
+			case p == pos:
+				rb[x] = '@'
+			case hasGoal && p == goal && r.w.Seen(x, y):
+				rb[x] = 'X'
+			case !r.w.Seen(x, y):
+				rb[x] = '?'
+			}
+		}
+		b.Write(rb)
+		b.WriteByte('\n')
+	}
+	b.WriteString("Legend: '@' you, 'X' your goal, '?' unexplored, '.' open ground, '~' water (cannot cross), 'M' mountain, 'T' tree, 'A' tall stone, 'D' device, 'f' food.")
 	return b.String()
 }
 
