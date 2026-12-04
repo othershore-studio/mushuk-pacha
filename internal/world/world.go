@@ -189,6 +189,14 @@ func opposite(name string) string {
 		return "west"
 	case "west":
 		return "east"
+	case "north-east":
+		return "south-west"
+	case "south-west":
+		return "north-east"
+	case "north-west":
+		return "south-east"
+	case "south-east":
+		return "north-west"
 	}
 	return ""
 }
@@ -203,6 +211,10 @@ type World struct {
 	wide    bool            // -diag arm: 8-way (diagonal) perception + a hint on crossing cells
 	fowOn   bool            // -fow-map arm: accumulate + render an explored ("seen") map
 	seen    map[Point]bool  // cells perceived so far (fog-of-war explored set; persists)
+	emptyBeacons bool       // -empty-beacons arm: a beacon, on arrival, reports "nothing of interest" (salience deflation / habituation)
+	headingCue   bool       // -heading-cue arm: percept states "You are heading X" (momentum continuity the fresh-each-turn agent otherwise loses)
+	domBearing   bool       // -dom-bearing arm: objective arrow uses dominant-axis phrasing ("west, and a little north") so the long leg is spent first
+	diagMove     bool       // -diag-move arm: real 8-way movement (diagonal steps), destination-passable still enforced so the crossing stays forcing
 	visited map[Point]bool
 	target  *Point // the navigation goal, if any (observer/metric only)
 	energy  int    // the Wawa's body energy (hidden number; the Wawa feels only the band)
@@ -694,7 +706,11 @@ func (wd *World) BearingLine(target Point) (string, bool) {
 		return "", false
 	}
 	d := manhattan(wd.pos, target)
-	return "to the " + compassTo(wd.pos, target) + ", " + beaconBand(d) +
+	dir := compassTo(wd.pos, target)
+	if wd.domBearing {
+		dir = compassDominant(wd.pos, target)
+	}
+	return "to the " + dir + ", " + beaconBand(d) +
 		" (about " + strconv.Itoa(coarseDist(d)) + " away)", true
 }
 
@@ -840,6 +856,33 @@ func (wd *World) markSeen() {
 // Seen reports whether (x,y) has been perceived — for the fog-of-war explored-map render.
 func (wd *World) Seen(x, y int) bool { return wd.seen[Point{X: x, Y: y}] }
 
+// SetHomeBeacon (-home-beacon arm) makes the terminal a far-visible beacon, so the device has a
+// directional pull on the return leg — disambiguating "won't recall home" from "no home-pull while
+// a competing landmark beacon (the Tree) captures the drive." No-op in worlds without a terminal.
+func (wd *World) SetHomeBeacon(on bool) {
+	if on && wd.hasTerminal {
+		wd.beacons = append(wd.beacons, Beacon{Name: "a strange device", P: wd.terminal})
+	}
+}
+
+// SetEmptyBeacons enables the -empty-beacons arm: when adjacent to a beacon landmark, the percept
+// says there is nothing of interest there — deflating the salience that otherwise fixates the Wawa.
+func (wd *World) SetEmptyBeacons(on bool) { wd.emptyBeacons = on }
+
+// SetHeadingCue enables the -heading-cue arm: the percept states the Wawa's current heading (the
+// direction of its last move) as a momentum cue, since the fresh-each-turn agent loses continuity.
+func (wd *World) SetHeadingCue(on bool) { wd.headingCue = on }
+
+// SetDomBearing enables the -dom-bearing arm: the objective arrow names the dominant axis when one
+// clearly leads ("to the west, and a little north") instead of the flat composite ("north-west"), so
+// the Wawa spends the long leg first — the zigzag that strands it at a corner.
+func (wd *World) SetDomBearing(on bool) { wd.domBearing = on }
+
+// SetDiagMove enables the -diag-move arm: the Wawa may step diagonally (8-way movement). The
+// destination cell must still be passable, so the single crossing is still the only way over the
+// water — the forcing obstacle holds; this only removes the cardinal-only zigzag.
+func (wd *World) SetDiagMove(on bool) { wd.diagMove = on }
+
 // isInteriorWater reports whether (x,y) is Water inside the map — NOT the outer border
 // frame (the island's edge). A rift/river barrier is interior water.
 func (wd *World) isInteriorWater(x, y int) bool {
@@ -895,6 +938,17 @@ func (wd *World) View() prompt.View {
 		CameFrom: came,
 		State:    []string{wd.energyBand()},
 	}
+	if wd.emptyBeacons { // deflate a salient beacon on arrival: it draws the Wawa, then proves empty
+		for _, b := range wd.beacons {
+			if dx, dy := b.P.X-wd.pos.X, b.P.Y-wd.pos.Y; dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1 && !(dx == 0 && dy == 0) {
+				v.State = append(v.State, "You stand in the shadow of "+b.Name+", but there is nothing of interest here.")
+				break
+			}
+		}
+	}
+	if wd.headingCue && wd.came != "" { // momentum cue: where you are going, not just where you came from
+		v.State = append(v.State, "You are heading "+opposite(wd.came)+".")
+	}
 	night := isNight(wd.dayTurn)
 	canMove := wd.energy > 0 && !night // the dark is for sleeping — no stumbling around blind
 	for _, d := range dirs {
@@ -912,19 +966,24 @@ func (wd *World) View() prompt.View {
 			v.Actions = append(v.Actions, prompt.Action{ID: "move_" + d.name, Label: "move " + d.name})
 		}
 	}
-	// -diag arm: diagonal perception, sights only (movement stays cardinal) — lets the Wawa
-	// sense an opening one step off-axis (e.g. a crossing to the NE it cannot step to directly).
-	if wd.wide {
+	// Diagonals. -diag gives diagonal SIGHTS only (sense an opening one step off-axis, e.g. a
+	// crossing to the NE). -diag-move additionally offers the diagonal as a real MOVE. Either arm
+	// shows the sights; only -diag-move adds the action (and only to a passable cell, when able).
+	if wd.wide || wd.diagMove {
 		for _, d := range diagDirs {
 			nx, ny := wd.pos.X+d.dx, wd.pos.Y+d.dy
 			if !wd.inBounds(nx, ny) {
 				continue
 			}
-			desc := wd.tiles[ny][nx].neutralDesc()
+			nt := wd.tiles[ny][nx]
+			desc := nt.neutralDesc()
 			if wd.isCrossing(nx, ny) {
 				desc = crossingDesc
 			}
 			v.Sights = append(v.Sights, prompt.Sight{Dir: d.name, Desc: desc})
+			if wd.diagMove && nt.passable() && canMove {
+				v.Actions = append(v.Actions, prompt.Action{ID: "move_" + d.name, Label: "move " + d.name})
+			}
 		}
 	}
 	if night {
@@ -1193,6 +1252,43 @@ func compassTo(from, to Point) string {
 	return "here"
 }
 
+// compassDominant is the -dom-bearing phrasing of compassTo. When one axis clearly leads
+// (at least 3× the other), it names that axis as the main direction and demotes the minor to
+// "a little …", e.g. 11 west + 1 north reads "west, and a little north" (not the flat
+// "north-west"). The point is to tell the Wawa which is the LONG leg so it spends that first;
+// the flat composite reads as "both equally" and lets it take the short axis as readily as the
+// long one, which is the corner-stranding zigzag. A roughly equal diagonal still reads as the
+// plain composite ("north-west").
+func compassDominant(from, to Point) string {
+	dx, dy := to.X-from.X, to.Y-from.Y
+	ax, ay := abs(dx), abs(dy)
+	h, v := "", ""
+	if dx < 0 {
+		h = "west"
+	} else if dx > 0 {
+		h = "east"
+	}
+	if dy < 0 {
+		v = "north"
+	} else if dy > 0 {
+		v = "south"
+	}
+	switch {
+	case h == "" && v == "":
+		return "here"
+	case h == "":
+		return v
+	case v == "":
+		return h
+	case ax >= 3*ay:
+		return h + ", and a little " + v
+	case ay >= 3*ax:
+		return v + ", and a little " + h
+	default:
+		return v + "-" + h
+	}
+}
+
 // Outcome is the adjudication of one action. Flag names a failure for the trace
 // (world-integrity + the agency-gap flags): "blocked" (tried an impassable/edge
 // move), "unknown_action" (a hallucinated action the world doesn't offer).
@@ -1268,6 +1364,14 @@ func (wd *World) Apply(actionID string) Outcome {
 		if dirs[i].name == d {
 			dd = &dirs[i]
 			break
+		}
+	}
+	if dd == nil && wd.diagMove { // -diag-move: diagonals are real moves too
+		for i := range diagDirs {
+			if diagDirs[i].name == d {
+				dd = &diagDirs[i]
+				break
+			}
 		}
 	}
 	if dd == nil {
