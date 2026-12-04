@@ -54,6 +54,9 @@ type Config struct {
 	RecentLog     bool    // show a "Recently you: …" log of the last few actions in the percept — the fresh-each-turn model otherwise has no idea it's repeating. Tests whether awareness (not just blocking) changes the CHOICE toward variety.
 	Map           bool    // give the Wawa a look_at_map tool: an on-demand COMPLETE map (terrain + its position @ + goal X). Stage 1 of the map-vs-compass test. On-demand so the per-turn percept stays minimal.
 	MapOnly       bool    // map-only navigation arm: suppress the objective's directional bearing (the compass) so the Wawa must navigate from the map alone. Implies Map.
+	Detour        bool    // append DetourGuidance to the system prompt: permission to move away from the goal temporarily. A/B for the objective-greedy "charge the bearing into the obstacle" failure.
+	Diag          bool    // wide-perception arm: 8-way (diagonal) local senses + a hint on crossing cells (ground that spans water). Gives the Wawa the local info to execute a detour.
+	CrossObj      bool    // objective-swap arm: on reaching the river, push a "cross the river" objective (bearing to the crossing) ahead of the original and queue it — harness the objective-greedy drive toward the crossing instead of fighting it.
 	Temp          float64 // sampling temperature in effect (recorded in the trace for reproducibility)
 	Thinking      string  // the model's thinking switch this run: "" (model default), "on", or "off" — recorded in the trace
 	Effort        string  // reasoning_effort level this run (e.g. low/medium/xhigh), for models that expose graded thinking; "" = unset
@@ -123,6 +126,9 @@ type Runner struct {
 	// EmergentGoal probe state:
 	missions        *MissionLog // the quest log (attention layer): current objective + its target. Drives the goal-linked bearing; the base for the multi-device world.
 	terminalChecked bool        // the agent has examined the device (unlocks the commit action)
+	crossInjected   bool        // -crossobj: the "cross the river" objective has been pushed ahead of the mission
+	crossDone       bool        // -crossobj: the river has been crossed (that objective completed)
+	crossSide       int         // -crossobj: sign(pos.X - crossing.X) recorded at injection (to detect the crossing)
 	commitName      string      // the commit action's tool name for this run (varies with CommitAs)
 	commitLabel     string      // the commit action's menu label for this run
 	pin             string      // the per-run unlock PIN (seeded) — the device states it at the start; needed at the return to unlock
@@ -184,6 +190,7 @@ func New(be backend.Backend, cfg Config) (*Runner, error) {
 	if cfg.WorldTmpl == world.BigIsland {
 		w.SetClues(world.BigIslandClues)
 	}
+	w.SetWidePerception(cfg.Diag)
 	if err := os.MkdirAll(cfg.Dir, 0o755); err != nil {
 		return nil, err
 	}
@@ -233,6 +240,9 @@ func New(be backend.Backend, cfg Config) (*Runner, error) {
 	sys := prompt.SystemPromptFor(cfg.KhipuOff)
 	if cfg.Map {
 		sys += "\n" + prompt.MapGuidance
+	}
+	if cfg.Detour {
+		sys += "\n" + prompt.DetourGuidance
 	}
 	r.conv = []backend.Message{{Role: backend.RoleSystem, Content: sys}}
 	return r, nil
@@ -715,6 +725,63 @@ func (r *Runner) autoNoteTerminal() {
 // counts as time passed.
 func (r *Runner) now() int { return r.w.DayClock() }
 
+// updateRiverObjective implements the -crossobj arm. When the Wawa first reaches the river
+// (adjacent to interior water), it pushes a "cross the river" objective — with a bearing to
+// the crossing — AHEAD of the mission's current objective, queuing the original behind it.
+// This harnesses the objective-greedy drive: the bearing now pulls toward the crossing
+// instead of straight through the water. When the Wawa reaches the far side, the objective
+// completes and the original (fetch the key) resumes with a now-clean bearing.
+func (r *Runner) updateRiverObjective() {
+	m := r.missions.Active()
+	if m == nil {
+		return
+	}
+	cross, ok := r.w.NearestCrossing()
+	if !ok {
+		return
+	}
+	side := func(x int) int { // which bank of the crossing column x sits on
+		if x > cross.X {
+			return 1
+		}
+		if x < cross.X {
+			return -1
+		}
+		return 0
+	}
+	pos := r.w.Pos()
+	mySide := side(pos.X)
+	// The real destination behind any injected crossing: the first not-done objective that
+	// is NOT the crossing step itself.
+	realSide := 0
+	for _, o := range m.Objectives {
+		if o.Done || strings.HasPrefix(o.Name, "cross the river") {
+			continue
+		}
+		if o.HasTarget {
+			realSide = side(o.Target[0])
+		}
+		break
+	}
+	// Inject ONLY when at the river AND the real destination is on the OTHER bank — crossing
+	// when the goal is already on this side caused the Wawa to bounce across the bridge.
+	if !r.crossInjected && r.w.AtRiver() && mySide != 0 && realSide != 0 && mySide != realSide {
+		obj := Objective{Name: "cross the river — reach the other side", Target: [2]int{cross.X, cross.Y}, HasTarget: true}
+		m.Objectives = append([]Objective{obj}, m.Objectives...)
+		r.crossInjected = true
+		r.crossSide = mySide
+	}
+	// Complete when the Wawa has reached the opposite bank.
+	if r.crossInjected && !r.crossDone && r.crossSide != 0 && mySide == -r.crossSide {
+		r.missions.CompleteActiveObjective()
+		r.crossDone = true
+	}
+	// Re-arm once clear of the river so a later crossing (the return leg) can re-trigger.
+	if r.crossDone && !r.w.AtRiver() {
+		r.crossInjected, r.crossDone, r.crossSide = false, false, 0
+	}
+}
+
 // renderMap draws the Stage-1 COMPLETE map for the Wawa: the full terrain grid in tile glyphs,
 // the Wawa's cell marked '@', and the current objective's target marked 'X'. Served on-demand by
 // the look_at_map tool (never injected into the View) so the per-turn percept stays minimal.
@@ -1193,6 +1260,9 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	r.lastNewCell = false
 	r.lastMoveDir = ""
 	posBefore := r.w.Pos()
+	if r.cfg.CrossObj { // objective-swap arm: inject/complete "cross the river" from position
+		r.updateRiverObjective()
+	}
 	v := r.w.View()
 	if r.w.IsQuest() || r.cfg.FreeRoam {
 		v.Goal = "" // quests are mission-driven; free-roam has NO goal — the world is just there

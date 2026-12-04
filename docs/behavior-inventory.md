@@ -217,3 +217,44 @@ held route across the fresh-each-turn loop.** The capability exists (probe); it 
 **Meta-lesson (two systems, one afternoon):** twice, "the model is broken/obsessed" was really **the input surface
 mis-stating the task, faithfully obeyed** — the stale objective (mushuk) and the "Cure" typo (SDXL). Suspect the surface
 before the model. (Direct extension of the tool-surface = decision-surface rule.)
+
+---
+
+**→ STAGE 2 RESULT (2026-12-04, three arms on the rift — the fix is "AIM the drive, not fight it").** After Stage 1 showed the
+map is *read but not used for routing in the loop*, three arms probed what actually crosses the forcing obstacle (26B-A4B-QAT, seeds 1–4):
+
+- **`-detour` (system-prompt line: "the shortest way may be blocked; move along the barrier, even away from the goal, until it
+  opens") — NO cross, but it changed the *reasoning*.** The in-loop thinking filled with the detour concept
+  (barrier/go-around/away-from/blocked, dozens of hits) — the model now *wants* to go around. It still never crossed (~70% revisit,
+  never reached the bridge row). **Bottleneck: motivation → information.** Willing to detour but navigating *blind* (no map,
+  4-cardinal senses, can't locate the gap). "Won't → now *will*-try, but *can't*-see."
+- **`-diag` (8-way perception + a "seems to cross to the other side of the water" hint on any land-bridge cell), added to detour —
+  still NO cross, deeper reason: the crossing hint NEVER fired** (never got adjacent). The compass pulls toward the *target's* row
+  (7); the bridge is at row 4 — so the Wawa presses the wall at the lower rows and never wanders *up* to the gap. It could see the
+  crossing *if* adjacent; it never gets adjacent. **Bottleneck → approach/search:** local info is useless if the path never passes
+  the crossing.
+- **`-crossobj` (objective-swap: on reaching the river, inject a "cross the river" objective with a BEARING to the crossing AHEAD of
+  the real objective, queue the original, complete on the far bank) — 4/4 FULL SOLVES.** Every seed: cross → key → cross back →
+  device → **unlock (PIN recalled)**, clean 2-injection crossings, 17–30% revisit, vs **0 crossings in every other arm.** Fighting
+  the objective-greedy drive failed three ways; **aiming it worked on the first try** — the crossing becomes just another objective
+  the drive charges at.
+
+**The finding — a three-tier spatial-capability boundary (model-general hypothesis):** (1) **follow a bearing** = reliable;
+(2) **one-shot route-plan from a *full* map** = weak-but-present (the Stage-1 probe + the map-only reasoning); (3) **decompose a
+multi-barrier journey into sub-goals, reactively** = **absent.** The missing middle is *decomposition*, and `-crossobj` supplies it
+externally (waypoint the crossing), leaving only the bearing-following the model is good at. This is the **jagged-child** thesis
+concrete: the model *knows* what a river and a bridge are (it says so in its reasoning) and still can't *get to one* — knowledge
+without the executive/spatial procedure, because text pretraining has the former and not the latter. **Spoonfeeding the route is
+ARCHITECTURE, not a patch** — Endfield/GPS/quest-markers exist because real-time map-routing is expensive even for *capable humans*,
+so you offload it to a waypoint layer. The waypoint system is a *tool*, exactly as the Khipu is memory: don't make the core model
+internalize spatial planning; give it the scaffold that supplies it. **Scale is the open question** — a bigger model MIGHT decompose
+unaided (testable: rift *without* `-crossobj` on a larger/other model). Even if it can, the spoonfeed is cheaper + more reliable.
+
+**Implementation note (one-shot → side-checked).** v1 one-shot trigger → the return leg got no help (stuck at the river, chasing the
+NW bearing through water). v2 re-armed once clear of the river → **oscillation** (fetch↔cross ×6): once across, brushing the bank
+re-injected "cross the river" pointing *back*, so the Wawa bounced over the bridge. v3 (shipped) injects a crossing **only when the
+real destination is on the opposite bank** → clean 2-injection solves. (Surface-before-the-model again: the bug was the trigger
+logic, not the model.)
+
+**Caveats:** `-crossobj` points the bearing *at* the crossing, so it does NOT test "discover the hidden bridge + recall it" (the
+Khipu-discovery challenge) — that's the harder no-bearing / fog-of-war arm. n = seeds 1–4, one world; cross-model still open.

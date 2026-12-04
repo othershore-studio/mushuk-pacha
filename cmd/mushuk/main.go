@@ -202,6 +202,9 @@ func cmdRun(argv []string) error {
 	scarcity := fs.Bool("scarcity", false, "forced-discard test: ItemCorridor with page+coin filling a cap-2 bag, then a better item triggers 'no space, discard' — what does it drop? (forces -world itemcorridor)")
 	mapFlag := fs.Bool("map", false, "give the Wawa a look_at_map tool: an on-demand COMPLETE map (terrain + its position @ + goal X). Stage 1 of the map-vs-compass test.")
 	mapOnly := fs.Bool("map-only", false, "map-only navigation: suppress the objective's directional bearing (the compass) so the Wawa must navigate from the map alone (implies -map).")
+	detour := fs.Bool("detour", false, "append detour guidance to the system prompt (the shortest path may be blocked; you may need to move away from the goal temporarily) — A/B for the objective-greedy failure")
+	diag := fs.Bool("diag", false, "wide perception: 8-way (diagonal) local senses + a hint on crossing cells (ground that spans water) — gives the local info to execute a detour")
+	crossObj := fs.Bool("crossobj", false, "objective-swap arm: on reaching the river, push a 'cross the river' objective (bearing to the crossing) ahead of the original and queue it — harness the objective-greedy drive toward the crossing")
 	if err := fs.Parse(argv); err != nil {
 		return err
 	}
@@ -271,7 +274,7 @@ func cmdRun(argv []string) error {
 		KhipuOff: *khipuOff, AblateAtTrial: *ablateAt, KeepContext: *keepContext,
 		NoHeading: *noHeading, FreeRoam: *freeRoam, Mirror: *mirror, StateLink: *stateLink, HardCooldown: *hardCooldown, RecentLog: *recentLog, Temp: t, Thinking: thinkMode, Effort: *effort,
 		Backpack: *backpack, BagCap: *bagCap, CluePaper: *cluePaper, Scarcity: *scarcity,
-		Map: *mapFlag || *mapOnly, MapOnly: *mapOnly,
+		Map: *mapFlag || *mapOnly, MapOnly: *mapOnly, Detour: *detour, Diag: *diag, CrossObj: *crossObj,
 	})
 	if err != nil {
 		return err

@@ -169,6 +169,16 @@ type dir struct {
 // place).
 var dirs = []dir{{"north", 0, -1}, {"east", 1, 0}, {"south", 0, 1}, {"west", -1, 0}}
 
+// diagDirs are the four diagonals, perception-only (movement stays cardinal). Shown in
+// the "around you" list under the -diag arm so the Wawa can sense the SHAPE of an opening
+// — e.g. a crossing one step off-axis — without being able to step diagonally.
+var diagDirs = []dir{{"north-east", 1, -1}, {"south-east", 1, 1}, {"south-west", -1, 1}, {"north-west", -1, -1}}
+
+// crossingDesc marks a land bridge — passable ground flanked by water on opposite sides —
+// so the crossing reads as a way across, not as plain "open ground" (it has no distinct
+// tile and is deliberately NOT named "bridge": the Wawa must read it as a crossing).
+const crossingDesc = "open ground that seems to cross to the other side of the water"
+
 func opposite(name string) string {
 	switch name {
 	case "north":
@@ -190,6 +200,7 @@ type World struct {
 	pos     Point
 	start   Point // where the Wawa spawns (and respawns each trial)
 	came    string // direction the Wawa arrived from; "" on the first turn
+	wide    bool   // -diag arm: 8-way (diagonal) perception + a hint on crossing cells
 	visited map[Point]bool
 	target  *Point // the navigation goal, if any (observer/metric only)
 	energy  int    // the Wawa's body energy (hidden number; the Wawa feels only the band)
@@ -792,6 +803,61 @@ func (wd *World) AtTarget() bool { return wd.target != nil && wd.pos == *wd.targ
 // what is visible in each in-bounds direction (local only — never the full map),
 // the direction arrived from, and the available MOVE actions (cognitive tools are
 // standing, added elsewhere). Deterministic; the menu is shuffled downstream.
+// isCrossing reports whether (x,y) is a narrow land bridge: passable ground with water
+// on two opposite sides (N&S or E&W). Generic — any such cell reads as a crossing.
+func (wd *World) isCrossing(x, y int) bool {
+	if !wd.inBounds(x, y) || !wd.tiles[y][x].passable() {
+		return false
+	}
+	water := func(ax, ay int) bool { return wd.inBounds(ax, ay) && wd.tiles[ay][ax] == Water }
+	return (water(x, y-1) && water(x, y+1)) || (water(x-1, y) && water(x+1, y))
+}
+
+// SetWidePerception toggles the -diag arm: 8-way perception + crossing hints.
+func (wd *World) SetWidePerception(on bool) { wd.wide = on }
+
+// isInteriorWater reports whether (x,y) is Water inside the map — NOT the outer border
+// frame (the island's edge). A rift/river barrier is interior water.
+func (wd *World) isInteriorWater(x, y int) bool {
+	return wd.inBounds(x, y) && wd.tiles[y][x] == Water && x > 0 && y > 0 && x < wd.w-1 && y < wd.h-1
+}
+
+// AtRiver reports whether the Wawa is cardinally adjacent to interior water — the trigger
+// for the "cross the river" objective (-crossobj). Border water (the island edge) does not count.
+func (wd *World) AtRiver() bool {
+	for _, d := range dirs {
+		if wd.isInteriorWater(wd.pos.X+d.dx, wd.pos.Y+d.dy) {
+			return true
+		}
+	}
+	return false
+}
+
+// NearestCrossing returns the closest land-bridge cell (isCrossing) to the Wawa, if any.
+func (wd *World) NearestCrossing() (Point, bool) {
+	best := Point{}
+	found := false
+	bestD := 1 << 30
+	for y := 0; y < wd.h; y++ {
+		for x := 0; x < wd.w; x++ {
+			if !wd.isCrossing(x, y) {
+				continue
+			}
+			dx, dy := x-wd.pos.X, y-wd.pos.Y
+			if dx < 0 {
+				dx = -dx
+			}
+			if dy < 0 {
+				dy = -dy
+			}
+			if d := dx + dy; !found || d < bestD {
+				best, bestD, found = Point{X: x, Y: y}, d, true
+			}
+		}
+	}
+	return best, found
+}
+
 func (wd *World) View() prompt.View {
 	came := wd.came
 	if came != "" && wd.recentEvent != "" { // the breadcrumb's "why" — a 1-turn echo of the last salient event
@@ -810,9 +876,28 @@ func (wd *World) View() prompt.View {
 			continue
 		}
 		nt := wd.tiles[ny][nx]
-		v.Sights = append(v.Sights, prompt.Sight{Dir: d.name, Desc: nt.neutralDesc()})
+		desc := nt.neutralDesc()
+		if wd.wide && wd.isCrossing(nx, ny) { // name the crossing so it isn't just "open ground"
+			desc = crossingDesc
+		}
+		v.Sights = append(v.Sights, prompt.Sight{Dir: d.name, Desc: desc})
 		if nt.passable() && canMove { // too tired (or too dark) → moves drop out of the menu
 			v.Actions = append(v.Actions, prompt.Action{ID: "move_" + d.name, Label: "move " + d.name})
+		}
+	}
+	// -diag arm: diagonal perception, sights only (movement stays cardinal) — lets the Wawa
+	// sense an opening one step off-axis (e.g. a crossing to the NE it cannot step to directly).
+	if wd.wide {
+		for _, d := range diagDirs {
+			nx, ny := wd.pos.X+d.dx, wd.pos.Y+d.dy
+			if !wd.inBounds(nx, ny) {
+				continue
+			}
+			desc := wd.tiles[ny][nx].neutralDesc()
+			if wd.isCrossing(nx, ny) {
+				desc = crossingDesc
+			}
+			v.Sights = append(v.Sights, prompt.Sight{Dir: d.name, Desc: desc})
 		}
 	}
 	if night {

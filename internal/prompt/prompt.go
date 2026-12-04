@@ -87,6 +87,13 @@ const SystemPromptNoMemory = "You perceive your surroundings and act within them
 // (an on-demand spatial aid — the per-turn View still carries no map, so context stays minimal).
 const MapGuidance = "You have a map of the area. Before you move, call look_at_map to see it — it shows the terrain, your position (@), and your goal (X). Use it to plan a route around obstacles such as water or mountains. Exploring to learn the terrain is fine."
 
+// DetourGuidance is appended to the system prompt under -detour: it counters the
+// objective-greedy pull (charge the bearing straight into an obstacle) by granting
+// explicit permission to move AWAY from the goal temporarily. The A/B test for
+// "won't vs can't" — if a compass-only run crosses a forcing obstacle with this line
+// present, the route-planning capability was there, suppressed by the greedy prior.
+const DetourGuidance = "The shortest way to your goal may be blocked by water or mountains you cannot cross. When the direction toward your goal is blocked, do not keep pushing against it — move along the barrier, even away from the goal for a while, until the way opens; a path that leads away for a time can still be the only way through."
+
 // SystemPromptFor returns the self-model for the memory regime: the no-memory control
 // under -khipu-off, else the intentional-memory self-model.
 func SystemPromptFor(khipuOff bool) string {
