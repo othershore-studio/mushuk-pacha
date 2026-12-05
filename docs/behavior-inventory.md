@@ -321,12 +321,15 @@ downstream of a return leg with no crossing waypoint.
 Three arms were built to close that gap. **Results are from the A/B run started 2026-12-04 (seeds 1-3 each);
 fill the numbers here when the run completes.**
 
-- **`-cross-eager`** (refine `-crossobj`: drop the "must be next to the water" gate, so the "cross the river"
-  waypoint appears the moment the Wawa is on the wrong bank). This makes both legs symmetric and explicit from
-  the turn the objective is set. On the return it means "cross back" leads straight to the bridge at the moment
-  the key is picked up, instead of letting the model drift toward a landmark first. This is the clean, honest
-  version of the proven solver. **Expected: at least as good as `-crossobj` (4/4), and tidier on the return.**
-  Result: _pending._
+- **`-cross-eager`** (refine `-crossobj`: inject the "cross back" waypoint the moment the key is in hand, on the
+  return leg, so it leads straight to the bridge instead of letting the model drift to a landmark first). **First
+  cut applied this to BOTH legs and it backfired hard: on the forward leg the waypoint injects at turn 1 while
+  the Wawa is standing on the home/device cell, and it fixates there and never leaves (seed 1: 90 of 157 turns on
+  `[1,1]`, key never taken, reached=False, 98% revisit).** So the fix is an asymmetry: the forward leg stays
+  dynamic (inject only on reaching the water, the proven 4/4 `crossobj` behavior) and only the return leg is
+  eager. Corrected in commit `b30a7a4`. **This is itself a result: making the spoonfeed earlier is not free. An
+  early waypoint while the agent sits on a salient cell does not pull it off; it has to already be moving.**
+  Return-leg-only result: _pending (matrix running)._
 - **`-dom-bearing`** (the objective arrow names the leading axis when one axis is at least 3x the other, so it
   says "to the west, and a little north" instead of the flat "north-west"). The point is to tell the model
   which is the long leg so it spends that first. The flat compass reads as "both axes equally" and lets the
