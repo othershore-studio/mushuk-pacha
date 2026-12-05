@@ -210,7 +210,7 @@ func cmdRun(argv []string) error {
 	homeBeacon := fs.Bool("home-beacon", false, "make the terminal a far-visible beacon (a home-pull on the return leg) — disambiguates blind-return failure: beacon asymmetry vs recall-invocation gap")
 	emptyBeacons := fs.Bool("empty-beacons", false, "on reaching a beacon landmark (tree/mountain/stone), the percept says there is nothing of interest there — deflate the salience that fixates the Wawa")
 	headingCue := fs.Bool("heading-cue", false, "percept states 'You are heading X' (momentum cue) — helps the fresh-each-turn Wawa keep a direction instead of re-approaching a deflated beacon")
-	crossEager := fs.Bool("cross-eager", false, "refine -crossobj: inject the 'cross the river' waypoint the moment the Wawa is on the wrong bank (not when it bumps the water) — both legs explicit from the turn the objective is set; 'cross back' leads straight to the crossing at key-pickup (implies -crossobj)")
+	crossEager := fs.Bool("cross-eager", false, "refine -crossobj: on the RETURN leg only (key in hand), inject 'cross back' the moment the key is taken so it leads straight to the crossing; forward leg stays dynamic (eager-at-start fixates the Wawa on the home/device cell). Implies -crossobj")
 	domBearing := fs.Bool("dom-bearing", false, "dominant-axis bearing: the objective arrow says 'to the west, and a little north' when one axis leads (>=3x), so the Wawa spends the long leg first instead of the corner-stranding zigzag")
 	diagMove := fs.Bool("diag-move", false, "real 8-way MOVEMENT (diagonal steps), not just -diag perception; destination-passable still enforced so the single crossing stays the only way over the water — removes the cardinal zigzag")
 	if err := fs.Parse(argv); err != nil {

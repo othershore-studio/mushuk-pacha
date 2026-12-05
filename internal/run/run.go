@@ -62,7 +62,7 @@ type Config struct {
 	Diag          bool    // wide-perception arm: 8-way (diagonal) local senses + a hint on crossing cells (ground that spans water). Gives the Wawa the local info to execute a detour.
 	CrossObj      bool    // objective-swap arm: on reaching the river, push a "cross the river" objective (bearing to the crossing) ahead of the original and queue it — harness the objective-greedy drive toward the crossing instead of fighting it.
 	CrossBlind    bool    // FoW variant of -crossobj: the injected "cross the river" objective carries NO bearing — the Wawa must DISCOVER the crossing from local perception (pair with -diag). The honest "find the hidden bridge" test.
-	CrossEager    bool    // -cross-eager (refines -crossobj): drop the AtRiver() gate — inject the "cross the river" waypoint the MOMENT the Wawa is on the wrong bank for its objective, not when it bumps the water. Makes both legs explicit from the turn the objective is set (forward: cross→fetch; return: cross-back→terminal, right at key-pickup). Implies CrossObj.
+	CrossEager    bool    // -cross-eager (refines -crossobj): drop the AtRiver() gate ON THE RETURN LEG ONLY (HasKey) — the "cross back" waypoint appears the moment the key is in hand and leads straight to the crossing, instead of drifting toward a landmark first. Forward leg stays dynamic (eager-at-start fixated the Wawa on the home/device cell: seed 1 never took the key). Implies CrossObj.
 	DomBearing    bool    // -dom-bearing: dominant-axis bearing phrasing — when one axis clearly leads (>=3x), the objective arrow says "to the west, and a little north" instead of "north-west", so the Wawa spends the LONG leg first (the zigzag fix seen in the one self-solving run).
 	DiagMove      bool    // -diag-move: real 8-way MOVEMENT (not just -diag perception). Destination-passable is still checked, so the single crossing cell stays the only way across — the forcing obstacle holds; this only dissolves the cardinal zigzag.
 	Temp          float64 // sampling temperature in effect (recorded in the trace for reproducibility)
@@ -788,11 +788,16 @@ func (r *Runner) updateRiverObjective() {
 	}
 	// Inject when the real destination is on the OTHER bank (crossing when the goal is already
 	// on this side made the Wawa bounce across the bridge). Normally gated on AtRiver() — the
-	// Wawa must be adjacent to the water before the crossing waypoint appears. Under
-	// -cross-eager the gate is dropped: the waypoint appears the instant the Wawa is on the
-	// wrong bank, so "cross back" leads it straight to the crossing at key-pickup instead of
-	// drifting toward a salient landmark first.
-	atRiver := r.w.AtRiver() || r.cfg.CrossEager
+	// Wawa must be adjacent to the water before the crossing waypoint appears.
+	//
+	// -cross-eager drops the AtRiver() gate ON THE RETURN LEG ONLY (HasKey): the instant the key
+	// is in hand, "cross back" appears and leads straight to the crossing, instead of drifting
+	// toward a salient landmark first. The FORWARD leg stays dynamic (the proven 4/4 crossobj
+	// behavior) — making it eager too injects the waypoint at turn 1 while the Wawa is standing
+	// on the home/device cell, and it fixates there and never leaves (seed 1: 90/157 turns on
+	// [1,1], key never taken). Forward = dynamic, return = eager: exactly the asymmetry the
+	// return-fix needs.
+	atRiver := r.w.AtRiver() || (r.cfg.CrossEager && r.w.HasKey())
 	if !r.crossInjected && atRiver && mySide != 0 && realSide != 0 && mySide != realSide {
 		name := "cross the river — reach the other side"
 		if r.cfg.CrossBlind { // FoW: no bearing — the Wawa must discover the crossing from local perception
