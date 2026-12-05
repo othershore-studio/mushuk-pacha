@@ -298,3 +298,95 @@ unseen cells), not a word. Same mechanism; the engineered-curiosity branch is th
 
 **Caveats:** n = seeds 1–3 per arm, one world (rift), one model (26B-A4B-QAT); cross-model still open (does a bigger model
 self-invoke?). The waypoint result (`-crossobj`, 4/4) stands as the lone reliable solver.
+
+---
+
+## STAGE 4 — the model is not role-playing, it is following instructions (2026-12-04)
+
+This stage has two parts. The first is a correction about why the blind-return arms failed. The second is
+the bigger finding: what Gemma 26B actually is when it runs this world. The second part reframes the whole
+navigation story, so read it as the main result of the session.
+
+### Part A. The return never had the waypoint the forward leg had
+
+The blind-return failures in Stage 3 all came down to one thing. On the forward leg the model got a crossing
+waypoint (the `-crossobj` injection put a bearing to the crossing ahead of the goal). On the return leg, in
+the blind arms, it did not. So the return was asked to do the one thing the model cannot do on its own: work
+out, with no bearing, that it has to leave the straight line home and go find the bridge.
+
+Said plainly: the forward leg worked because it was spoonfed the crossing. The return leg failed because it
+was not. Nothing deeper was going on. The tree fixation, the corner stranding, the oscillation, all of it was
+downstream of a return leg with no crossing waypoint.
+
+Three arms were built to close that gap. **Results are from the A/B run started 2026-12-04 (seeds 1-3 each);
+fill the numbers here when the run completes.**
+
+- **`-cross-eager`** (refine `-crossobj`: drop the "must be next to the water" gate, so the "cross the river"
+  waypoint appears the moment the Wawa is on the wrong bank). This makes both legs symmetric and explicit from
+  the turn the objective is set. On the return it means "cross back" leads straight to the bridge at the moment
+  the key is picked up, instead of letting the model drift toward a landmark first. This is the clean, honest
+  version of the proven solver. **Expected: at least as good as `-crossobj` (4/4), and tidier on the return.**
+  Result: _pending._
+- **`-dom-bearing`** (the objective arrow names the leading axis when one axis is at least 3x the other, so it
+  says "to the west, and a little north" instead of the flat "north-west"). The point is to tell the model
+  which is the long leg so it spends that first. The flat compass reads as "both axes equally" and lets the
+  model take the short axis as readily as the long one, which is the zigzag that strands it in a corner. The one
+  run that solved the return unaided happened to take the long leg first. This arm tries to make that the norm.
+  Result: _pending._
+- **`-diag-move`** (real 8-way movement, not just the diagonal perception of `-diag`). With diagonal steps a
+  "go north-west" goal is one straight diagonal run, so the zigzag cannot happen. The destination cell is still
+  checked for being passable, so the single crossing is still the only way over the water and the forced
+  obstacle holds. This removes the zigzag by removing the thing that causes it (cardinal-only movement), rather
+  than by steering around it. Result: _pending._
+
+A note on what each arm tests. `-cross-eager` tests the timing of the spoonfeed (earlier is cleaner).
+`-dom-bearing` tests whether better-phrased instructions fix the zigzag without a waypoint. `-diag-move` tests
+whether the zigzag was ever a cognitive problem at all, or just an artifact of the movement rules.
+
+### Part B. Gemma is not playing the Wawa. It is an assistant reasoning about the operator.
+
+The reasoning traces (`reasoning_content` in `raw.jsonl`) show the model writing things like **"the user
+wants..."** It is not inhabiting a newborn creature in a world. It is an assistant, at the keyboard, working out
+what the operator is asking it to do. It is primed for instructions, not for being a character.
+
+Put simply: we thought we were watching an agent explore. We are watching an assistant follow instructions and
+narrate the result as a character. Those are different things, and the difference explains almost everything we
+have measured.
+
+This reframes the Stage 1-3 "unified finding." We said the model follows a bearing and will not self-invoke a
+cognitive procedure (plan, perceive, recall). The cleaner statement is now:
+
+- **The bearing works because the model reads it as an instruction, and it executes instructions well.** A
+  bearing is "go this way," which is exactly the kind of thing an assistant does on command.
+- **Plan / perceive / recall fail because they are not instructions.** There is no agent-self in the loop that
+  would, on its own, decide to form a plan or consult its memory. There is an instruction-follower waiting for
+  the next instruction. If the step is not spelled out as a thing to do, it does not happen.
+- **So the "executive-function gap" is partly a category error on our side.** The model is not a child who
+  fails to invoke a skill it has. It is an assistant that is not trying to be the child at all. It does what it
+  reads the grown-up as asking for. When we hand it the crossing as a bearing, we are not repairing a broken
+  planner. We are giving an instruction-follower an instruction it can follow.
+
+Why this matters for the thesis. The whole point of Mushuk Pacha is development through an agent having its own
+experience and its own drives. If the base model will not take up the role, and instead stands outside it as an
+operator-facing assistant, then "give it a world and watch it develop" is not the experiment we are running yet.
+We are running "give an assistant a world-shaped instruction set." The gap to close is not a planning module. It
+is **getting the model to be the Wawa in the first place**, so that drives (curiosity, home, hunger) are its own
+and not a task it is performing for us.
+
+Two directions follow, and both are now higher priority than more navigation arms:
+
+1. **Make the role real, not narrated.** Stronger first-person framing, a self that persists across turns as the
+   Wawa (not as "the assistant playing the Wawa"), and drives stated as the Wawa's own feelings rather than as
+   goals the operator set. Test whether the traces stop saying "the user wants."
+2. **Convert every drive into a gradient, since instruction-following is what we actually have.** This is the
+   same conclusion Stage 3 reached for exploration (a curiosity bearing, not the word "explore"), but now with a
+   reason underneath it: gradients work because the model follows them as instructions, and instructions are the
+   model's one reliable mode. Design with the grain.
+
+### Caveat on Part B
+
+"The user wants" in the traces is one concrete, repeatable tell, and it is strong, but it is one tell on one
+model. The honest scope: Gemma 26B-A4B-QAT, run through our assistant-shaped chat template, with tools. A model
+trained or prompted differently might take up the role more. That is itself a test (does first-person framing, or
+a non-assistant base, change the traces?). Until then, treat "it is an assistant, not the Wawa" as the best
+current explanation of the navigation data, not as a settled fact about all small models.
