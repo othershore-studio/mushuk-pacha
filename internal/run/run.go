@@ -65,6 +65,7 @@ type Config struct {
 	CrossEager    bool    // -cross-eager (refines -crossobj): drop the AtRiver() gate ON THE RETURN LEG ONLY (HasKey) — the "cross back" waypoint appears the moment the key is in hand and leads straight to the crossing, instead of drifting toward a landmark first. Forward leg stays dynamic (eager-at-start fixated the Wawa on the home/device cell: seed 1 never took the key). Implies CrossObj.
 	DomBearing    bool    // -dom-bearing: dominant-axis bearing phrasing — when one axis clearly leads (>=3x), the objective arrow says "to the west, and a little north" instead of "north-west", so the Wawa spends the LONG leg first (the zigzag fix seen in the one self-solving run).
 	DiagMove      bool    // -diag-move: real 8-way MOVEMENT (not just -diag perception). Destination-passable is still checked, so the single crossing cell stays the only way across — the forcing obstacle holds; this only dissolves the cardinal zigzag.
+	ChainOff      bool    // -chain-off: suppress the 1-turn recall carry (the "You recently recalled: …" line). A recalled memory is NOT re-surfaced next turn, so under no-context it vanishes unless re-recalled. mushuk's analog of the llamingo hidden-tool-result bug: tests whether cross-turn persistence of recall results is what enables memory EXPLOITATION (the "asks recall, then ignores it" gap). Within-turn conv is untouched (already solid); the carry is the sole cross-turn locus.
 	Temp          float64 // sampling temperature in effect (recorded in the trace for reproducibility)
 	Thinking      string  // the model's thinking switch this run: "" (model default), "on", or "off" — recorded in the trace
 	Effort        string  // reasoning_effort level this run (e.g. low/medium/xhigh), for models that expose graded thinking; "" = unset
@@ -1404,7 +1405,7 @@ func (r *Runner) oneTurn(ctx context.Context) (bool, error) {
 	if r.heading != "" { // the held plan — the throughline, shown every turn until the Wawa changes it
 		v.State = append(v.State, "Your plan: "+r.heading)
 	}
-	if carry := r.recalled; carry != "" {
+	if carry := r.recalled; carry != "" && !r.cfg.ChainOff { // -chain-off suppresses the carry (the cross-turn hidden-result test)
 		v.State = append(v.State, "You recently recalled: "+carry)
 	}
 	r.recalled = ""

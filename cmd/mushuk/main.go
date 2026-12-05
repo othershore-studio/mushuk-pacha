@@ -213,6 +213,7 @@ func cmdRun(argv []string) error {
 	crossEager := fs.Bool("cross-eager", false, "refine -crossobj: on the RETURN leg only (key in hand), inject 'cross back' the moment the key is taken so it leads straight to the crossing; forward leg stays dynamic (eager-at-start fixates the Wawa on the home/device cell). Implies -crossobj")
 	domBearing := fs.Bool("dom-bearing", false, "dominant-axis bearing: the objective arrow says 'to the west, and a little north' when one axis leads (>=3x), so the Wawa spends the long leg first instead of the corner-stranding zigzag")
 	diagMove := fs.Bool("diag-move", false, "real 8-way MOVEMENT (diagonal steps), not just -diag perception; destination-passable still enforced so the single crossing stays the only way over the water — removes the cardinal zigzag")
+	chainOff := fs.Bool("chain-off", false, "suppress the 1-turn recall carry: a recalled memory is NOT re-surfaced next turn (vanishes under no-context unless re-recalled) — the chain-off arm of the memory-exploitation re-test (does cross-turn persistence of recall results drive exploitation?)")
 	if err := fs.Parse(argv); err != nil {
 		return err
 	}
@@ -282,7 +283,7 @@ func cmdRun(argv []string) error {
 		KhipuOff: *khipuOff, AblateAtTrial: *ablateAt, KeepContext: *keepContext,
 		NoHeading: *noHeading, FreeRoam: *freeRoam, Mirror: *mirror, StateLink: *stateLink, HardCooldown: *hardCooldown, RecentLog: *recentLog, Temp: t, Thinking: thinkMode, Effort: *effort,
 		Backpack: *backpack, BagCap: *bagCap, CluePaper: *cluePaper, Scarcity: *scarcity,
-		Map: *mapFlag || *mapOnly, MapOnly: *mapOnly, Detour: *detour, Diag: *diag, CrossObj: *crossObj || *crossBlind || *crossEager, CrossBlind: *crossBlind, CrossEager: *crossEager, DomBearing: *domBearing, DiagMove: *diagMove, FowMap: *fowMap, HomeBeacon: *homeBeacon, EmptyBeacons: *emptyBeacons, HeadingCue: *headingCue,
+		Map: *mapFlag || *mapOnly, MapOnly: *mapOnly, Detour: *detour, Diag: *diag, CrossObj: *crossObj || *crossBlind || *crossEager, CrossBlind: *crossBlind, CrossEager: *crossEager, DomBearing: *domBearing, DiagMove: *diagMove, ChainOff: *chainOff, FowMap: *fowMap, HomeBeacon: *homeBeacon, EmptyBeacons: *emptyBeacons, HeadingCue: *headingCue,
 	})
 	if err != nil {
 		return err
