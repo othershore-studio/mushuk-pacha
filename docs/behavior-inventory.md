@@ -329,22 +329,34 @@ fill the numbers here when the run completes.**
   dynamic (inject only on reaching the water, the proven 4/4 `crossobj` behavior) and only the return leg is
   eager. Corrected in commit `b30a7a4`. **This is itself a result: making the spoonfeed earlier is not free. An
   early waypoint while the agent sits on a salient cell does not pull it off; it has to already be moving.**
-  Return-leg-only result: _pending (matrix running)._
+  **Return-leg-only result: 3 of 3 full solves (seeds 1-3, all reached home `[1,1]`, revisit 16-34%).** The scoped
+  version matches the proven `crossobj` 4/4. So the user's "cross back then go to the terminal" is the fix, exactly
+  as stated, once it is not also applied to the start.
 - **`-dom-bearing`** (the objective arrow names the leading axis when one axis is at least 3x the other, so it
   says "to the west, and a little north" instead of the flat "north-west"). The point is to tell the model
-  which is the long leg so it spends that first. The flat compass reads as "both axes equally" and lets the
-  model take the short axis as readily as the long one, which is the zigzag that strands it in a corner. The one
-  run that solved the return unaided happened to take the long leg first. This arm tries to make that the norm.
-  Result: _pending._
-- **`-diag-move`** (real 8-way movement, not just the diagonal perception of `-diag`). With diagonal steps a
-  "go north-west" goal is one straight diagonal run, so the zigzag cannot happen. The destination cell is still
-  checked for being passable, so the single crossing is still the only way over the water and the forced
-  obstacle holds. This removes the zigzag by removing the thing that causes it (cardinal-only movement), rather
-  than by steering around it. Result: _pending._
+  which is the long leg so it spends that first. **Result: 0 of 3. It never even reached the key.** All three
+  seeds stalled at the near bank (`[6,6]`/`[6,7]`, revisit 75-78%): the key-bearing points south-east, the model
+  charges it straight into the water, and better phrasing of that bearing does nothing, because the problem was
+  never the phrasing. The model will not leave the bearing to go find the crossing, no matter how the bearing
+  reads. **Phrasing is not the gap; the waypoint is.**
+- **`-diag-move`** (real 8-way movement, not just the diagonal perception of `-diag`). The destination cell is
+  still checked for being passable, so the single crossing is still the only way over the water. **Result: 0 of
+  3. Same failure as `-dom-bearing`, worse revisit (89%).** It stalls at the near bank too. Diagonal movement
+  does not help because the crossing is off to the *north* of where the south-east key-bearing strands it, and
+  the model will not go north, away from the bearing, to reach it. Richer movement does not substitute for the
+  waypoint either. **So the zigzag was a red herring: the real failure is not zigzag inefficiency on the way to a
+  reachable goal, it is that the model never leaves the bearing to route around the wall at all.**
+- **`-cross-eager -dom-bearing`** (both together). **Result: 3 of 3 full solves (revisit 33-41%).** The same as
+  `-cross-eager` alone; `-dom-bearing` neither helps nor hurts once the waypoint is present (the slightly higher
+  revisit is n=3 noise). The waypoint does all the work.
 
-A note on what each arm tests. `-cross-eager` tests the timing of the spoonfeed (earlier is cleaner).
-`-dom-bearing` tests whether better-phrased instructions fix the zigzag without a waypoint. `-diag-move` tests
-whether the zigzag was ever a cognitive problem at all, or just an artifact of the movement rules.
+**What the matrix says, in one line: only the waypoint solves it (3/3), and it solves it whether or not the
+bearing is reworded; neither rewording the instruction (`-dom-bearing`) nor enriching the movement (`-diag-move`)
+lets the model route around the wall on its own (0/3, 0/3), and both fail on the *forward* leg, stuck at the near
+bank.** This is the sharpest confirmation yet of the unified finding and of Part B below: the model follows a
+bearing as an instruction and will not, on its own, leave that bearing to do the routing. Hand it the crossing as
+a bearing and it is flawless; ask it to find the crossing by giving it a clearer compass or more moves and it
+never gets off the near bank.
 
 ### Part B. Gemma is not playing the Wawa. It is an assistant reasoning about the operator.
 
