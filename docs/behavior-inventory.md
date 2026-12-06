@@ -666,11 +666,17 @@ direction, do not self-start a correction), noted where so.
    goal) to reach it. **Confirmed directional** by the N-S flip (`-world riftflip`): the failure moved from the
    return to the fresh forward leg when the goal moved north, ruling out fatigue/order. **Quantified** by longest
    near-wall stall, south-goal vs north-goal leg: **Qwen 6 → 81 (fatal), Opus 9 → 24 (recovers = "lesser
-   degree").** **Haiku: suspected pervasive (Daniel's standing read) but NOT shown in our data** — it failed the
-   south-goal leg, where a north bias would help, so it reads as below the crossing floor; needs a task it can
-   partially pass to isolate its north behavior. Likely source: the map renders row 1 at top and "up" is the
-   default-forward in most grid/screen training data — a weak "up = toward progress" prior. Small; only bites when
-   it compounds with the goal-gradient at a gap.
+   degree").** **Haiku: TESTED on the flip (2026-12-05) → NO directional bias; the north bias is second-order and
+   floor-gated.** On `-world riftflip` (north goal) Haiku overshot NORTH to the top-near corner `[6,1]`, mirroring
+   its normal-map south overshoot to `[6,7]` — its failure *mirrors with the goal* = direction-symmetric
+   goal-gradient capture, not a north or south lean. So the earlier "even Haiku is affected" suspicion is
+   **refuted**: Haiku is *below the crossing floor*, where gross goal-capture swamps any finer directional effect.
+   **The north bias manifests only ABOVE the floor** — in crossing-capable models (Qwen: crosses south, fails
+   north; Opus: both, 3x longer on north). Below it (Gemma, Haiku) the failure is symmetric and no directional
+   bias shows. North bias = a second-order asymmetry layered on (2), visible only once gross capture is overcome.
+   Likely source of the lean (where it does show): the map renders row 1 at top and "up" is the default-forward in
+   most grid/screen training data — a weak "up = toward progress" prior. Small; only bites when it compounds with
+   the goal-gradient at a gap.
 2. **Bearing-following / goal-gradient capture.** Follows the goal-bearing and will not move *against* it to
    detour around a forcing obstacle. The central navigation gap (Stages 1-4). Gemma and Haiku never cross the
    rift; Qwen crosses only when the gap is on the goal's side; Opus commits against the gradient and recovers.
