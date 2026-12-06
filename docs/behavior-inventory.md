@@ -441,10 +441,29 @@ and it decides whether the small-local path needs a different base model or a st
 **Two things came free with the run.** (1) Haiku's tool use is the stack-competence Gemma lacks (see
 `behavior-inventory` references to the tool-use stack): it recalled *before* acting (its own stated discipline),
 **self-corrected a `bad_args` tool call** (tags sent as a string, retried as an array), and stored the PIN
-proactively. (2) It routed the rift toward the x7 crossing on its own, *without* the `crossobj` waypoint — an
-early hint that the self-invocation gap we pinned on Gemma (Stages 1-4) may be a Gemma-class trait, not
-LLM-general. A longer unaided run is in flight to see whether it completes the there-and-back.
+proactively.
 
-**Caveats:** one Claude model (the smallest), one short run so far, and the Messages API returns *summarized*
-thinking (not raw chain-of-thought) — though the first-person stance is unmistakable in the summary. The backend
-is the harness-held-constant vehicle for the fuller cross-model sweep.
+**(2) But the navigation self-invocation gap is NOT Claude-specific — it is shared. [CORRECTED]** A 12-turn run
+looked like Haiku was routing toward the crossing on its own; the longer unaided run (160-turn cap, rift, no
+`crossobj`) showed otherwise. **Haiku stalled at the near bank exactly like Gemma: 83 of its first 92 turns
+oscillating `[6,6]↔[6,7]`, zero visits to the crossing column (x7), key never fetched, reached=False.** It reached
+the bank following the south-east goal-bearing and then would not leave that bearing to go *north* to the off-axis
+crossing — the identical Stages 1-4 wall. So the "won't self-invoke the routing step" gap **survives into a
+capable, Claude-trained model**; it is LLM-general (so far), not a Gemma-class trait. The `crossobj` waypoint is
+likely needed across the board.
+
+**The two axes are now clearly separate, and that is the real result:**
+- **Role-uptake (being the Wawa) is Claude-specific / training-borne.** Haiku inhabits the agent; Gemma
+  assistant-reasons. A scaffold is needed to give Gemma-class models the stance.
+- **Navigation self-invocation (routing around a forcing obstacle unaided) is shared.** Both Haiku and Gemma stall
+  at the near bank; both need the waypoint. Capability and stance do not buy it.
+
+So for a Gemma-class model you may need *both* a role scaffold (for stance) *and* the waypoint (to route); a
+Claude-trained model needs only the waypoint. "What to change" differs by model, and only a behavioral comparison
+tells you which.
+
+**Caveats:** one Claude model (the smallest), and the Messages API returns *summarized* thinking (not raw
+chain-of-thought) — though the first-person stance is unmistakable in the summary. The near-bank stall is n=1
+seed on Haiku so far; worth a couple more seeds to be sure it is not jitter, but 83/92 turns pinned to two cells
+is a fixation, not noise. The backend is the harness-held-constant vehicle for the fuller cross-model sweep
+(Gemma / Haiku / Qwen).
