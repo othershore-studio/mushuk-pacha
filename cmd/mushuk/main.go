@@ -214,6 +214,7 @@ func cmdRun(argv []string) error {
 	domBearing := fs.Bool("dom-bearing", false, "dominant-axis bearing: the objective arrow says 'to the west, and a little north' when one axis leads (>=3x), so the Wawa spends the long leg first instead of the corner-stranding zigzag")
 	diagMove := fs.Bool("diag-move", false, "real 8-way MOVEMENT (diagonal steps), not just -diag perception; destination-passable still enforced so the single crossing stays the only way over the water — removes the cardinal zigzag")
 	chainOff := fs.Bool("chain-off", false, "suppress the 1-turn recall carry: a recalled memory is NOT re-surfaced next turn (vanishes under no-context unless re-recalled) — the chain-off arm of the memory-exploitation re-test (does cross-turn persistence of recall results drive exploitation?)")
+	anthropicModel := fs.String("anthropic", "", "use the Claude backend instead of the local llama-server, with this model (e.g. claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5); reads ANTHROPIC_API_KEY. A non-local path for cross-model experiments; temp/seed/effort do not apply (adaptive thinking).")
 	if err := fs.Parse(argv); err != nil {
 		return err
 	}
@@ -240,48 +241,64 @@ func cmdRun(argv []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
-	be, url := taita.FromEnv()
-	// Fix the model's sampling for reproducibility: a (temp, seed) pair fully
-	// determines a run. Seed = the master -seed (drives our RNG too). min_p omitted
-	// when 0 so the model/server default stands.
+	// Backend selection. Default = the local llama-server (sovereign path). -anthropic
+	// <model> opts into the Claude backend for cross-model experiments (ANTHROPIC_API_KEY),
+	// a deliberate non-local path. The -temp/-seed/-think/-effort knobs are llama.cpp-specific
+	// (applied to the concrete LlamaCppNative); Claude runs adaptive thinking and rejects
+	// temperature, so those knobs don't apply there and are recorded as such in the trace.
+	var be backend.Backend
+	var url string
 	t := *temp
-	var mp *float64
-	if *minP > 0 {
-		mp = minP
-	}
-	be.SetSampling(&t, mp)
 	ms := int(*seed)
-	be.SetSeed(&ms)
-	// Thinking switch (enable_thinking): "default" leaves the model/server default; the
-	// server applies each model's own template, so this is interpreted per-model.
 	thinkMode := ""
-	switch *think {
-	case "on", "true", "1":
-		b := true
-		be.SetThinking(&b)
-		thinkMode = "on"
-	case "off", "false", "0":
-		b := false
-		be.SetThinking(&b)
-		thinkMode = "off"
+	effortRec := *effort
+	if *anthropicModel != "" {
+		be, url = taita.Anthropic(*anthropicModel)
+		t, thinkMode, effortRec = 0, "adaptive", "" // n/a for Claude; recorded for reproducibility
+		fmt.Printf("→ %s  (adaptive thinking; temp/seed/effort not applicable)\n", url)
+	} else {
+		var lc *backend.LlamaCppNative
+		lc, url = taita.FromEnv()
+		// Fix the model's sampling for reproducibility: a (temp, seed) pair fully
+		// determines a run. Seed = the master -seed (drives our RNG too). min_p omitted
+		// when 0 so the model/server default stands.
+		var mp *float64
+		if *minP > 0 {
+			mp = minP
+		}
+		lc.SetSampling(&t, mp)
+		lc.SetSeed(&ms)
+		// Thinking switch (enable_thinking): "default" leaves the model/server default; the
+		// server applies each model's own template, so this is interpreted per-model.
+		switch *think {
+		case "on", "true", "1":
+			b := true
+			lc.SetThinking(&b)
+			thinkMode = "on"
+		case "off", "false", "0":
+			b := false
+			lc.SetThinking(&b)
+			thinkMode = "off"
+		}
+		if *effort != "" {
+			lc.SetEffort(*effort)
+		}
+		effortLabel := *effort
+		if effortLabel == "" {
+			effortLabel = "unset"
+		}
+		fmt.Printf("→ %s  (temp %.2f, seed %d, think %s, effort %s)\n", url, t, ms, map[bool]string{true: thinkMode, false: "default"}[thinkMode != ""], effortLabel)
+		be = lc
 	}
-	if *effort != "" {
-		be.SetEffort(*effort)
-	}
-	effortLabel := *effort
-	if effortLabel == "" {
-		effortLabel = "unset"
-	}
-	fmt.Printf("→ %s  (temp %.2f, seed %d, think %s, effort %s)\n", url, t, ms, map[bool]string{true: thinkMode, false: "default"}[thinkMode != ""], effortLabel)
 	if _, err := be.Props(ctx); err != nil {
-		return fmt.Errorf("cannot reach the model at %s (set MUSHUK_URL): %w", url, err)
+		return fmt.Errorf("cannot reach the model at %s: %w", url, err)
 	}
 
 	r, err := run.New(be, run.Config{
 		Seed: *seed, MaxTurns: *turns, Trials: *trials, ResetEvery: *reset, CognitiveCap: *cap_,
 		TurnDelay: *delay, Dir: *dir, WorldTmpl: tmpl, Quiet: *quiet,
 		KhipuOff: *khipuOff, AblateAtTrial: *ablateAt, KeepContext: *keepContext,
-		NoHeading: *noHeading, FreeRoam: *freeRoam, Mirror: *mirror, StateLink: *stateLink, HardCooldown: *hardCooldown, RecentLog: *recentLog, Temp: t, Thinking: thinkMode, Effort: *effort,
+		NoHeading: *noHeading, FreeRoam: *freeRoam, Mirror: *mirror, StateLink: *stateLink, HardCooldown: *hardCooldown, RecentLog: *recentLog, Temp: t, Thinking: thinkMode, Effort: effortRec,
 		Backpack: *backpack, BagCap: *bagCap, CluePaper: *cluePaper, Scarcity: *scarcity,
 		Map: *mapFlag || *mapOnly, MapOnly: *mapOnly, Detour: *detour, Diag: *diag, CrossObj: *crossObj || *crossBlind || *crossEager, CrossBlind: *crossBlind, CrossEager: *crossEager, DomBearing: *domBearing, DiagMove: *diagMove, ChainOff: *chainOff, FowMap: *fowMap, HomeBeacon: *homeBeacon, EmptyBeacons: *emptyBeacons, HeadingCue: *headingCue,
 	})

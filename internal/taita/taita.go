@@ -30,3 +30,15 @@ func FromEnv(opts ...backend.Option) (*backend.LlamaCppNative, string) {
 	}
 	return backend.New(url, opts...), url
 }
+
+// Anthropic builds the opt-in Claude backend for cross-model experiments, reading the API
+// key from ANTHROPIC_API_KEY. model selects the Claude model (e.g. "claude-haiku-5-5", or a
+// Sonnet/Opus when the experiment needs more capability). Returns the backend and a display
+// label. The key is read here and never persisted in the repo (same rule as the Taita URL).
+// A Claude connection leaves the machine — this is a deliberate, explicit non-local path.
+func Anthropic(model string) (*backend.Anthropic, string) {
+	key := os.Getenv("ANTHROPIC_API_KEY")
+	be := backend.NewAnthropic(key, backend.WithAnthropicModel(model))
+	return be, "anthropic:" + be.Model()
+}
+
