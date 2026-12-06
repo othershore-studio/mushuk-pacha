@@ -30,6 +30,7 @@ type runManifest struct {
 	Effort   string       `json:"effort,omitempty"`
 	Backpack bool         `json:"backpack,omitempty"`
 	KhipuOff bool         `json:"khipu_off,omitempty"`
+	Flags    []string     `json:"flags,omitempty"` // all active experiment toggles by flag name — the arm, so a run is reproducible from its manifest (the layout gives the world)
 	Started  string       `json:"started"`
 	Layout   world.Layout `json:"layout"`
 }

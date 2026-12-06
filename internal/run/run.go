@@ -1706,8 +1706,46 @@ func (r *Runner) recordStart(ctx context.Context) {
 	writeRunManifest(r.cfg.Dir, runManifest{
 		Run: r.cfg.RunID, Model: cfg.Model, NCtx: cfg.NCtx, Seed: r.cfg.Seed, Temp: r.cfg.Temp,
 		Think: r.cfg.Thinking, Effort: r.cfg.Effort, Backpack: r.cfg.Backpack, KhipuOff: r.cfg.KhipuOff,
-		Started: nowRFC3339(), Layout: r.w.Layout(),
+		Flags: activeFlags(r.cfg), Started: nowRFC3339(), Layout: r.w.Layout(),
 	})
+}
+
+// activeFlags lists every experiment toggle that is on, by its flag name, so run.json
+// records WHICH ARM a run used (the layout already records the world). Reproducibility:
+// the trace's start-config omits these, which once left us unsure what a past run used.
+func activeFlags(c Config) []string {
+	var f []string
+	add := func(on bool, name string) {
+		if on {
+			f = append(f, name)
+		}
+	}
+	add(c.Backpack, "backpack")
+	add(c.KhipuOff, "khipu-off")
+	add(c.KeepContext, "keep-context")
+	add(c.CrossObj, "crossobj")
+	add(c.CrossBlind, "cross-blind")
+	add(c.CrossEager, "cross-eager")
+	add(c.DomBearing, "dom-bearing")
+	add(c.DiagMove, "diag-move")
+	add(c.ChainOff, "chain-off")
+	add(c.Detour, "detour")
+	add(c.Diag, "diag")
+	add(c.FowMap, "fow-map")
+	add(c.HomeBeacon, "home-beacon")
+	add(c.EmptyBeacons, "empty-beacons")
+	add(c.HeadingCue, "heading-cue")
+	add(c.Map, "map")
+	add(c.MapOnly, "map-only")
+	add(c.RecentLog, "recent-log")
+	add(c.FreeRoam, "free-roam")
+	add(c.Mirror, "mirror")
+	add(c.StateLink, "state-link")
+	add(c.HardCooldown, "hard-cooldown")
+	add(c.NoHeading, "no-heading")
+	add(c.CluePaper, "clue-paper")
+	add(c.Scarcity, "scarcity")
+	return f
 }
 
 func (r *Runner) recordRaw(exchange int, res turn.Result, err error) {
