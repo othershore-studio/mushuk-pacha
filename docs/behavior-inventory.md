@@ -634,3 +634,20 @@ follow-through against the gradient.
 the *crossing*, not the goal, so on both legs the agent is pulled *toward the gap* and neither leg depends on the
 goal sitting on the gap's side. Bare, the forward goal-bearing cooperates and the return one betrays — so the
 symmetric waypoint solves both legs (Gemma 3/3) while the unaided probes expose the asymmetry.
+
+**CONFIRMED by the N-S flip control (`-world riftflip`, Qwen, 2026-12-05): it is DIRECTIONAL ("movement bias"),
+not state/order.** Daniel's control: mirror the rift top-to-bottom so the start/device is SOUTH `[1,7]` and the
+key NORTH `[13,1]`, crossing unchanged at `[7,4]`. Prediction: if the failure is tied to geometry/direction it
+moves to whichever leg now has the north goal; if it's fatigue/order it stays on the return. **Result: the
+failure MOVED to the forward leg.** Qwen never got the key, never crossed, stalled at the *top-near* corner
+`[6,1]/[6,2]` — path went straight up column 2 (overshooting the gap's row 4 toward the key's row 1), east to the
+bank, then oscillated. Identical to the normal-rift return failure, but now on the **first, fresh** leg. So
+**state/order is ruled out** (the failing leg is no longer the late/tired one), and **the hard case travels with
+the goal** — a genuine directional movement bias. The failing leg is always the one whose **goal is NORTH**: the
+agent over-weights the up/north pull, climbs *past* the mid-gap to the top corner, and will not descend south
+(against the goal) to reach it; a south-goal leg it handles. The map geometry is symmetric (gap equidistant from
+both goal rows), so the north/south split is a property of the model's movement, not the map. This confirms the
+goal-gradient claim above and localizes it to the northward overshoot. Edges: n=1 seed; the flipped-*return*
+(south-goal) leg was never observed (it failed forward first), so "south goals are easy" is inferred not shown;
+the **E-W flip** is the clean follow-up to test whether the bias is specifically north/up or a general
+goal-on-the-far-side effect.

@@ -228,6 +228,8 @@ func cmdRun(argv []string) error {
 		tmpl = world.BigQuestIsland
 	case "rift":
 		tmpl = world.RiftQuest
+	case "riftflip":
+		tmpl = world.RiftQuestFlipY
 	case "tinyquest":
 		tmpl = world.TinyQuest
 	case "smallquest":

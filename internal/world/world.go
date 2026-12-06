@@ -359,6 +359,23 @@ const RiftQuest = `~~~~~~~~~~~~~~~
 ~......~.....A~
 ~~~~~~~~~~~~~~~`
 
+// RiftQuestFlipY is RiftQuest mirrored top-to-bottom (the N-S flip): the device/start (D)
+// moves to the BOTTOM-left (south) and the key A (+ mountain M) to the TOP-right (north).
+// The crossing stays dead-center at (7,4). This is the "movement bias" control: if the
+// forward/return failure asymmetry is a DIRECTION bias (hard to move against a north-pull),
+// flipping N-S moves the hard leg from the return to the FORWARD leg; if the RETURN still
+// fails regardless, the asymmetry is state/order (fatigue, later-in-run), not direction.
+// E-W flip is the complementary control, deferred. Same runes, just reversed rows.
+const RiftQuestFlipY = `~~~~~~~~~~~~~~~
+~......~.....A~
+~..f...~.....M~
+~......~......~
+~.............~
+~......~......~
+~......~..f...~
+~D.....~.....T~
+~~~~~~~~~~~~~~~`
+
 // Parse builds a World from a drawn template. Recognized runes: ~ water, . open
 // ground, ^ higher ground, A a tall stone (set as the target), o a loose stone,
 // @ the Wawa's start (stands on open ground). Lines may differ in length; the
