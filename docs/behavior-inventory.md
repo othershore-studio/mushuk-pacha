@@ -651,3 +651,50 @@ goal-gradient claim above and localizes it to the northward overshoot. Edges: n=
 (south-goal) leg was never observed (it failed forward first), so "south goals are easy" is inferred not shown;
 the **E-W flip** is the clean follow-up to test whether the bias is specifically north/up or a general
 goal-on-the-far-side effect.
+
+---
+
+## Observed biases (cross-model behavioral catalog)
+
+Consolidated from the runs and the conversational findings, so they live in the tree and survive a compact. These
+are tendencies the models bring to the world; much of the scaffold design is really *designing around them*. Each
+is tagged confirmed / suspected and where it was seen. Several are different faces of one thing (follow the given
+direction, do not self-start a correction), noted where so.
+
+1. **North / up bias (directional "movement bias").** The model over-weights the up/north pull toward a north
+   goal: it climbs *past* an off-axis mid-obstacle gap to the top corner and will not descend south (against the
+   goal) to reach it. **Confirmed directional** by the N-S flip (`-world riftflip`): the failure moved from the
+   return to the fresh forward leg when the goal moved north, ruling out fatigue/order. **Quantified** by longest
+   near-wall stall, south-goal vs north-goal leg: **Qwen 6 → 81 (fatal), Opus 9 → 24 (recovers = "lesser
+   degree").** **Haiku: suspected pervasive (Daniel's standing read) but NOT shown in our data** — it failed the
+   south-goal leg, where a north bias would help, so it reads as below the crossing floor; needs a task it can
+   partially pass to isolate its north behavior. Likely source: the map renders row 1 at top and "up" is the
+   default-forward in most grid/screen training data — a weak "up = toward progress" prior. Small; only bites when
+   it compounds with the goal-gradient at a gap.
+2. **Bearing-following / goal-gradient capture.** Follows the goal-bearing and will not move *against* it to
+   detour around a forcing obstacle. The central navigation gap (Stages 1-4). Gemma and Haiku never cross the
+   rift; Qwen crosses only when the gap is on the goal's side; Opus commits against the gradient and recovers.
+   `crossobj` (a waypoint bearing pointed at the gap, not the goal) fixes it = 4/4. The north bias (1) is a
+   *directional flavor* of this.
+3. **Won't-change-axis / cardinal zigzag.** Treats the two movement axes as not freely interchangeable; takes the
+   short axis as readily as the long one, producing a corner-stranding zigzag. Seen in the `-dom-bearing` /
+   `-diag-move` arms (neither fixed it; both 0/3). Another face of (2).
+4. **Salience / landmark fixation.** Pins on the nearest salient landmark (the Tree on the rift return; the
+   free-roam "walk to the beacon"). Proximity-weighted (a near beacon beats a far one; a zero-distance home-beacon
+   anchored the Wawa in place). The intrinsic driver free-roam harnesses; also a trap when the landmark is
+   off-route.
+5. **Repetition / mode-collapse.** Under the no-context, fresh-each-turn loop the model repeats itself blind to
+   doing so (the "Twinkle" hum fixation). Cured by surfacing recent actions (`-recent-log`), not by blocking —
+   awareness, not prohibition, changes the choice.
+6. **Satisfices, does not optimize.** With hidden magnitudes it rotates small lifts and will not min-max; takes a
+   good-enough action rather than the best. Seen in the spirit/expression work.
+
+**Related, but a training-stance not a movement bias:** **operator-stance vs agent-stance** — Gemma reasons as an
+assistant about "the user," the Claude models and Qwen inhabit the Wawa first-person (Part C). This tracks
+training lineage, is near-binary, and is the one "bias" a scaffold (first-person framing) might flip, unlike the
+movement biases which are closer to capability.
+
+**Design corollary:** the scaffold wins that worked are each a counter to one of these — `crossobj` counters (2);
+`-recent-log` counters (5); the arrival-cue / `-backpack` key-visibility counter state-tracking doubt (a
+metacognitive cousin). The ones with no scaffold fix yet (the north bias (1), satisficing (6)) are the open design
+targets.
