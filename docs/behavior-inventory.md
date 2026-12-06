@@ -406,7 +406,7 @@ trained or prompted differently might take up the role more. That is itself a te
 a non-assistant base, change the traces?). Until then, treat "it is an assistant, not the Wawa" as the best
 current explanation of the navigation data, not as a settled fact about all small models.
 
-### Part C. The cross-model test (2026-12-05): Haiku DOES take up the role — and it is training, not size
+### Part C. The cross-model test (2026-12-05): two axes — role-uptake tracks TRAINING (Haiku takes it), navigation self-invocation tracks CAPABILITY (only Opus clears it)
 
 The caveat above named the test: run a differently-trained model through the same loop. We now can. A native
 Anthropic backend was added behind the same `Backend` seam (`internal/backend/anthropic.go`, opt-in `-anthropic
@@ -443,27 +443,49 @@ and it decides whether the small-local path needs a different base model or a st
 **self-corrected a `bad_args` tool call** (tags sent as a string, retried as an array), and stored the PIN
 proactively.
 
-**(2) But the navigation self-invocation gap is NOT Claude-specific — it is shared. [CORRECTED]** A 12-turn run
-looked like Haiku was routing toward the crossing on its own; the longer unaided run (160-turn cap, rift, no
-`crossobj`) showed otherwise. **Haiku stalled at the near bank exactly like Gemma: 83 of its first 92 turns
-oscillating `[6,6]↔[6,7]`, zero visits to the crossing column (x7), key never fetched, reached=False.** It reached
-the bank following the south-east goal-bearing and then would not leave that bearing to go *north* to the off-axis
-crossing — the identical Stages 1-4 wall. So the "won't self-invoke the routing step" gap **survives into a
-capable, Claude-trained model**; it is LLM-general (so far), not a Gemma-class trait. The `crossobj` waypoint is
-likely needed across the board.
+**(2) Navigation self-invocation is a CAPABILITY THRESHOLD, and it took the full model ladder to see it.** This
+one needed three data points and I misread it twice before the ceiling settled it. The honest trail, because the
+method matters as much as the result:
+- A 12-turn Haiku run *looked* like it routed toward the crossing on its own. **Over-read.**
+- The longer unaided Haiku run (160 cap, no `crossobj`) showed Haiku **stalling at the near bank exactly like
+  Gemma**: ~83 of 92 turns oscillating `[6,6]↔[6,7]`, zero x7 crossings, key never fetched, energy drained,
+  reached=False. From that I concluded the gap was "shared / LLM-general." **Also wrong — over-generalized from
+  one small model.**
+- The **Opus** run (`claude-opus-5-5`, same rift, same seed, no `crossobj`) **solved the full there-and-back
+  unaided: 72 turns, round trip, device unlocked with the recalled PIN.** Opus hit the near bank, oscillated 2-3
+  turns, then **searched *north* along the wall, found the crossing `[7,4]`, and crossed** — the exact self-invoked
+  barrier-search Gemma and Haiku never do. On the return it stalled ~12 turns at the far corner `[8,1]`, then
+  **self-recovered**, re-crossed, came home, unlocked. Even the recovery is a capability the smaller models lack
+  (they oscillate 80+ turns with no escape).
 
-**The two axes are now clearly separate, and that is the real result:**
-- **Role-uptake (being the Wawa) is Claude-specific / training-borne.** Haiku inhabits the agent; Gemma
-  assistant-reasons. A scaffold is needed to give Gemma-class models the stance.
-- **Navigation self-invocation (routing around a forcing obstacle unaided) is shared.** Both Haiku and Gemma stall
-  at the near bank; both need the waypoint. Capability and stance do not buy it.
+So the gap is **graded by capability**, not shared and not Gemma-class: **Gemma stalls → Haiku (small Claude)
+stalls → Opus (top Claude) clears it, recovery included.** The `crossobj` waypoint is the scaffold that lifts
+sub-threshold models to the task; above the threshold it is unnecessary.
 
-So for a Gemma-class model you may need *both* a role scaffold (for stance) *and* the waypoint (to route); a
-Claude-trained model needs only the waypoint. "What to change" differs by model, and only a behavioral comparison
-tells you which.
+**The two axes, finalized (three models each):**
+- **Role-uptake (being the Wawa) tracks TRAINING.** Both Claude models (Haiku *and* Opus) inhabit the agent;
+  Gemma assistant-reasons ("the user wants"). Haiku is small, so this is Claude's training/lineage, not scale.
+  Gemma-class models need a role scaffold for the stance.
+- **Navigation self-invocation (routing a forcing obstacle unaided) tracks CAPABILITY.** Gemma and Haiku stall;
+  Opus clears it. Below the threshold, hand it the waypoint; above it, the model routes itself.
 
-**Caveats:** one Claude model (the smallest), and the Messages API returns *summarized* thinking (not raw
-chain-of-thought) — though the first-person stance is unmistakable in the summary. The near-bank stall is n=1
-seed on Haiku so far; worth a couple more seeds to be sure it is not jitter, but 83/92 turns pinned to two cells
-is a fixation, not noise. The backend is the harness-held-constant vehicle for the fuller cross-model sweep
-(Gemma / Haiku / Qwen).
+These are **orthogonal**: Haiku has the stance but not the routing (takes up the Wawa, still stalls at the bank);
+Gemma has neither; Opus has both. So "what to change" is model-specific — a Gemma-class model may need *both* a
+role scaffold *and* the waypoint; Haiku needs the waypoint; Opus needs neither. Only the behavioral comparison
+across the ladder tells you which, which is the whole point of running it.
+
+**Experiment-validity check (the reason the Opus run mattered): the rift is NOT ill-posed.** The worry was that if
+even the strongest model stalled, the task might be unsolvable from the percept (testing the harness, not the
+model). Opus solving it from the same percept settles that — the rift genuinely discriminates capability. No
+refinement needed.
+
+**Method note (banked):** single-model, single-run reads misled me twice here (and the 12-turn preview a third
+time). The structure only appeared with the full ladder and enough turns. Do not state a cross-model conclusion
+from one model or one short run; let the ceiling and the floor both report. Same evidence-first discipline as the
+cross-eager and memory-exploitation corrections.
+
+**Caveats:** n=1 seed per model so far (the Opus solve and both stalls are each one seed; the stalls are 80+ turns
+pinned to two cells, a fixation not jitter, and the Opus solve is a clean round trip, but a couple more seeds per
+rung would firm the ladder). One Opus run is a few dollars; Haiku and Gemma are ~free. The Messages API returns
+*summarized* thinking, not raw CoT. The backend is the harness-held-constant vehicle for the fuller sweep
+(Gemma / Haiku / Sonnet / Opus / Qwen).
