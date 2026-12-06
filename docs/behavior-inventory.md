@@ -489,3 +489,39 @@ pinned to two cells, a fixation not jitter, and the Opus solve is a clean round 
 rung would firm the ladder). One Opus run is a few dollars; Haiku and Gemma are ~free. The Messages API returns
 *summarized* thinking, not raw CoT. The backend is the harness-held-constant vehicle for the fuller sweep
 (Gemma / Haiku / Sonnet / Opus / Qwen).
+
+#### Behavioral read: HOW Opus solved it (the "how", not the "whether")
+
+Opus behaved like something situated in the world, not a bearing-follower, and that is the real difference from
+Gemma and Haiku, more than the bare fact that it crossed. From its reasoning trace:
+
+- **It reasoned about the obstacle instead of charging it.** At the wall (turns 12-15) its thinking is spatial
+  problem-solving out loud: *"water blocks the east… heading north only pushes the key farther away… I'm weighing
+  whether to go back south and try a different route,"* then *"going north turned out to be a detour around the
+  water."* It explicitly recognized it had to move OFF the goal-bearing to get around the barrier. That
+  recognition is the whole thing the smaller models never reach. It still wobbled 2-3 turns before committing, so
+  it got there by reasoning, not by a clean plan.
+- **It was skeptical of its own instructions.** It noticed the objective said "south-east" but the mountain
+  looked "directly east" and wondered *"whether the objective text is stale."* It reconciled conflicting cues
+  (bearing vs landmark) rather than just obeying the arrow.
+- **It read its own memory back to route.** On the return it kept citing notes it had written (*"water lies north
+  and west," "we've hit a dead end"*) to avoid re-treading. That is the memory-exploitation the small models fail.
+- **It managed its own state, unprompted.** When spirit dropped it decided *"my mood is low, I'll take a photo to
+  lift it"* (turns 44, 49, 60), reasoning about the spirit→energy coupling on its own, where Gemma needed the
+  `-state-link` scaffold to do that at all. Out of energy, it worked out *"resting doesn't interfere with
+  recalling, so I'll do both."*
+- **It handled uncertainty.** The key was auto-granted (no visible backpack this run); Opus noticed and reasoned
+  *"the backpack isn't listed… but the objective to return and unlock implies I have it, so I'll assume so."* It
+  routed around a gap in the percept correctly.
+
+**And the honest part: it was messy, and the messiness is the finding.** The return "stall" was not blind
+oscillation like Haiku's. It was Opus probing dead-ends and re-routing around the far-side water, groping
+methodically until (turn 59) *"water lying both north and south of me, so I should head west"* found the crossing
+row and it threaded through. It took 72 turns for a task whose optimal is ~24, re-recalled the PIN almost every
+turn, and drifted and second-guessed throughout. So the ceiling does NOT plan the route cleanly. **The Haiku→Opus
+gap is not "Opus plans and Haiku doesn't" (neither plans) — it is that Opus does situated obstacle-reasoning and
+RECOVERS from its own dead-ends, and Haiku does neither.**
+
+**Follow-up to check (parked behind the Qwen comparison):** the messiness itself. Is the grope-and-recover a
+stable capability or seed-luck, and what in the percept/scaffold drives the recovery? That is a sharper question
+than "does it solve the rift," and it is where the curiosity-experiments go next.
