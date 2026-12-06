@@ -525,3 +525,63 @@ RECOVERS from its own dead-ends, and Haiku does neither.**
 **Follow-up to check (parked behind the Qwen comparison):** the messiness itself. Is the grope-and-recover a
 stable capability or seed-luck, and what in the percept/scaffold drives the recovery? That is a sharper question
 than "does it solve the rift," and it is where the curiosity-experiments go next.
+
+#### Part C, fourth model: Qwen3.8-27B (open, local) — stance is Gemma-specific; the return failure explains Opus's messiness (2026-12-05)
+
+Ran the rift through **Qwen3.8-27B** (dense, UD-Q4_K_M, on the local llama.cpp stack — the `qwen35` arch loaded,
+thinking on by default, temp 1.0 per its card). It is the open, allegedly-Claude-distilled point, and it splits
+the two axes in the most informative way yet.
+
+**Stance: Qwen takes up the Wawa — first-person, like the Claude models, NOT like Gemma.** Its reasoning:
+*"I'm at the location of the mysterious device… Let me check the device first," "the locked device I woke up
+beside," "I'll find the key and come back to this device."* No "the user wants." So **"assistant, not the Wawa"
+is GEMMA-SPECIFIC, not open-model-general.** An open, sovereign, local model has the agent stance. Gemma is the
+outlier that stands outside the role; Qwen and both Claude models inhabit it. You do not need Claude for the
+stance — you need training that is not Gemma's. (Consistent with the distillation rumor; does not prove it.)
+
+**Navigation: Qwen lands between Haiku and Opus, and the failure mode is the real find.** It **crossed the rift
+forward fast — key at turn 17** (Opus took 26), so the self-invoked barrier-search is solidly present (above
+Gemma/Haiku, who never cross). But it **stalled on the return**: 77 of 120 turns pinned to `[8,1]/[8,2]`,
+`reached=False`. Reading the trace, **the return failure is metacognitive, not navigational.** It loops turn
+after turn on *"do I actually have the key?"* (t56, t80, t110, t116) — it even has the detour reasoning (t81:
+*"west is water, north is water, I need to go around, go south then west"*), so routing was not the blocker. It
+could never resolve its own state, so it never committed to the return, drained energy, and stalled.
+
+**Two causes, both clues:**
+1. **The percept never surfaces key-possession.** This run auto-granted the key (no `-backpack`), so there is no
+   "you are carrying the key" line — the agent must *infer* possession from the objective + memory every turn.
+2. **Its own memory hygiene poisoned the recall.** Qwen re-remembered the mountain at different distances as it
+   moved (18 → 10 → 4-6), so on the return it hit *contradictory* notes and doubted them all. Opus wrote fewer,
+   cleaner, better-tagged notes; Qwen over-wrote and confused itself.
+
+**This answers "why was Opus messy."** Opus hit the *same* doubt — its ~12 messy return turns were
+*"the backpack isn't listed, but the objective implies I have it, so I'll assume so."* Same unresolved
+key-state; the split is purely reasoning under that uncertainty: **Opus decided and acted; Qwen looped and never
+committed.** Opus's messiness and Qwen's failure are one root cause (the percept does not show key-possession on
+the return) with two reasoning outcomes.
+
+**The two axes, four models:**
+
+| model | stance | navigation |
+|---|---|---|
+| Gemma-26B-A4B | operator ("user wants") | never crosses (near-bank stall) |
+| Haiku (small Claude) | agent | never crosses (near-bank stall) |
+| Qwen3.8-27B (open) | agent | crosses forward (key@17), then metacognitive stall on return |
+| Opus | agent | crosses both ways, decides under uncertainty, recovers → full solve |
+
+**Synthesis: reasoning is the differentiator.** Stance is near-binary and training-borne (only Gemma fails it;
+open models can have it). Knowledge is universal (all four read the PIN and the goal). What separates the models
+is executive/metacognitive reasoning: self-invoke the barrier-search (Gemma/Haiku fail), and then **decide and
+commit under uncertainty** (Qwen fails, Opus succeeds). Capability buys the search first, then the
+commit-under-ambiguity, in that order.
+
+**The actionable clue (percept-not-prompt, same class as `arrival-cue`):** surface key-possession in the percept
+on the return — a *"you are carrying the key"* line, as the backpack would. It removes the doubt at the source.
+Prediction: cleans up Opus's messiness entirely, likely lets Qwen complete, may push Haiku/Gemma a bit further
+(they still face the forward-cross wall). **That is the next experiment.**
+
+**Caveats:** n=1 seed per model. Qwen ran at **temp 1.0** (its card's thinking default) vs Gemma's rift arms at
+**0.3**; higher temp = more exploration, which makes wandering off the bearing to find the crossing easier, so
+Qwen's forward-cross could be partly temp-aided, not pure capability. Haiku/Opus used Anthropic adaptive
+sampling (no temp knob). The **stance** finding is temp-robust; the **navigation** rungs need a matched-temp
+re-run (Gemma at 1.0 or Qwen at 0.3) and a couple more seeds before banking the exact ladder.
