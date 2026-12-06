@@ -602,3 +602,35 @@ is now the fixed config for every cross-model run** (removes the key-doubt confo
 clean `-backpack` re-run of Haiku and Opus is the remaining tidy-up (expected: Opus still solves, cleaner; Haiku
 still never crosses). The "reasoning is the key component" synthesis stands, located precisely at: re-invoke the
 barrier-search on the return and resist the bearing-pull — Opus yes, Qwen no.
+
+#### Why forward crosses but return stalls, unaided: the goal-gradient asymmetry (2026-12-05)
+
+Nothing new *in kind* — this is the Stages 1-4 "follows the bearing, will not leave it" directional behavior,
+now seen as a forward/return **asymmetry**. The question "both legs have a crossing, why does only the forward
+one work" has a clean answer, confirmed from Qwen's return path, and it is geometric, not a mechanism bug.
+
+**The two goals sit on opposite sides of the crossing's row (4):** key at row 7 (*south* of the gap), device at
+row 1 (*north* of the gap).
+- **Forward (goal = key, south):** heading toward the key goes south, and the gap is *on the way down* — reaching
+  it is **with** the goal-bearing. The bearing cooperates.
+- **Return (goal = device, north):** heading toward the device goes up, so the bearing pulls the agent *past* row
+  4 to the top; from the top-far corner the gap is now *south* — **against** the "device is up" pull. The bearing
+  betrays. Qwen's path proves it: straight up column 12 to row 1, west to `[8,1]`, stuck — it **overshot the gap's
+  row by three** and stranded itself in the corner.
+
+So a bare bearing-follower reaches the gap when it lies on the goal's side (forward) and strands itself when the
+gap is on the far side of the goal-gradient (return). This is purely a property of the map (goals flanking the
+gap) plus bearing-following; it is not a per-model defect.
+
+**The Opus/Qwen split is located exactly here.** Qwen *reasons the correct detour* — t60: *"to the west is water…
+go south, then west, move south first"* — but **cannot sustain it**: it steps south one cell, the north-pull yanks
+it back, and it oscillates `[8,1]↔[8,2]` without ever descending the three rows to the gap. Opus sustains the
+same anti-bearing detour (that was its "recovery"). So the separating capability is **committing to a course that
+runs *against* the goal-gradient long enough to clear the obstacle** — the sharp form of "reasoning is the key
+component." It is not knowledge (Qwen says the right plan) and not perception (it sees the water); it is executive
+follow-through against the gradient.
+
+**And this is exactly why `crossobj` is symmetric and the bare bearing is not:** `crossobj` points the bearing at
+the *crossing*, not the goal, so on both legs the agent is pulled *toward the gap* and neither leg depends on the
+goal sitting on the gap's side. Bare, the forward goal-bearing cooperates and the return one betrays — so the
+symmetric waypoint solves both legs (Gemma 3/3) while the unaided probes expose the asymmetry.
