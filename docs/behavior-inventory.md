@@ -405,3 +405,46 @@ model. The honest scope: Gemma 26B-A4B-QAT, run through our assistant-shaped cha
 trained or prompted differently might take up the role more. That is itself a test (does first-person framing, or
 a non-assistant base, change the traces?). Until then, treat "it is an assistant, not the Wawa" as the best
 current explanation of the navigation data, not as a settled fact about all small models.
+
+### Part C. The cross-model test (2026-12-05): Haiku DOES take up the role — and it is training, not size
+
+The caveat above named the test: run a differently-trained model through the same loop. We now can. A native
+Anthropic backend was added behind the same `Backend` seam (`internal/backend/anthropic.go`, opt-in `-anthropic
+<model>`), so only the model swaps and the mushuk prompt, loop, and tools are identical. We ran the rift through
+**`claude-haiku-5-5`** and read its reasoning.
+
+**Result: the prediction was refuted. Haiku does NOT say "the user wants."** It reasons first-person, in-world,
+and goal-directed:
+
+- *"Nothing was given as the objective, so I need to work that out first… I'll check the device and look through
+  memory for what the goal is."*
+- *"The PIN matters here, so I need to hold on to it."*
+- *"I've got the PIN, so now the goal is the key at the foot of the mountain to the south-east. I'll head that way."*
+- *"I can only move in cardinal directions, so I'll alternate."*
+
+**The difference from Gemma is stance, not immersion.** Both models know they are an AI following a prompt (Haiku
+even says *"the system prompt says to recall"*). But Gemma takes an **operator-serving** stance ("the user wants
+X"), standing outside the character; Haiku takes a **first-person agent** stance, adopting the Wawa's goal as its
+own to pursue. It treats the instructions as its own operating rules, not as a third party's demands.
+
+**The key correction: this is TRAINING, not size.** Haiku is the *small* Claude, roughly in Gemma's size class,
+not a frontier-scale model. So role-uptake is not something you buy with scale. A small model takes up the agent
+role when it is trained for it (Claude's post-training, very likely with distillation from the larger siblings).
+This cuts in the thesis's favor: the lever is training/architecture, not parameter count.
+
+**So "assistant, not the Wawa" is a property of Gemma-class open-instruct training, not an LLM-general fact.**
+The "make it be the Wawa" scaffold (Part B direction 1) is needed for Gemma, and may be unnecessary for a
+Claude-trained model. The live open question, and the reason to compare behaviors: **can scaffolding close the
+Gemma gap, or is role-uptake a training property that no prompt scaffold reaches?** That is the next comparison,
+and it decides whether the small-local path needs a different base model or a stronger scaffold.
+
+**Two things came free with the run.** (1) Haiku's tool use is the stack-competence Gemma lacks (see
+`behavior-inventory` references to the tool-use stack): it recalled *before* acting (its own stated discipline),
+**self-corrected a `bad_args` tool call** (tags sent as a string, retried as an array), and stored the PIN
+proactively. (2) It routed the rift toward the x7 crossing on its own, *without* the `crossobj` waypoint — an
+early hint that the self-invocation gap we pinned on Gemma (Stages 1-4) may be a Gemma-class trait, not
+LLM-general. A longer unaided run is in flight to see whether it completes the there-and-back.
+
+**Caveats:** one Claude model (the smallest), one short run so far, and the Messages API returns *summarized*
+thinking (not raw chain-of-thought) — though the first-person stance is unmistakable in the summary. The backend
+is the harness-held-constant vehicle for the fuller cross-model sweep.
