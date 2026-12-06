@@ -585,3 +585,20 @@ Prediction: cleans up Opus's messiness entirely, likely lets Qwen complete, may 
 Qwen's forward-cross could be partly temp-aided, not pure capability. Haiku/Opus used Anthropic adaptive
 sampling (no temp knob). The **stance** finding is temp-robust; the **navigation** rungs need a matched-temp
 re-run (Gemma at 1.0 or Qwen at 0.3) and a couple more seeds before banking the exact ladder.
+
+**CORRECTION (2026-12-05, the `-backpack` re-run): the Qwen return failure is NAVIGATIONAL, not metacognitive —
+I over-attributed it to the key-doubt.** The probe runs for Haiku/Opus/Qwen used auto-grant (no `-backpack`), so
+the key was invisible and the agent had to *infer* possession — which introduced a key-doubt the Gemma arms
+(which used `-backpack`) never had. Re-running Qwen with `-backpack` (key visible in the pack every turn, the
+only change) **cleared the doubt completely** — it is confident from pickup: *"I'm holding an iron key, I have
+PIN 0544, head northwest"* — **but the return stall persisted unchanged**: `reached=False`, pinned at
+`[8,1]/[8,2]`, never re-crossed. So removing the doubt did not fix the stall. **Qwen's real limit is the RETURN
+barrier-search:** holding the key and bearing NW, it walks into the top-far corner and will not search south to
+the crossing `[7,4]` — the same off-bearing-search wall as the near bank, on the return leg. It does the forward
+cross but not the return cross; Opus does both and recovers from the same corner. The key-doubt was a real but
+*removable* confound layered on top, not the cause. Two consequences: (1) the metacognitive framing above is
+downgraded — it was a confound of my auto-grant config, and the clean failure is navigational; (2) **`-backpack`
+is now the fixed config for every cross-model run** (removes the key-doubt confound, matches the Gemma arms). A
+clean `-backpack` re-run of Haiku and Opus is the remaining tidy-up (expected: Opus still solves, cleaner; Haiku
+still never crosses). The "reasoning is the key component" synthesis stands, located precisely at: re-invoke the
+barrier-search on the return and resist the bearing-pull — Opus yes, Qwen no.
