@@ -1,5 +1,10 @@
 # Mushuk Pacha — behavior inventory
 
+> **Archived.** This is the lab notebook of a failed experiment — see [`../README.md`](../README.md)
+> for the post-mortem (what it set out to do, why it failed, what survived). The record below is kept
+> verbatim as the dated working log; it is not a plan, and the memory question moved on to a separate,
+> not-yet-built memory-MCP.
+
 A code-grounded map of what the engine **actually does**, kept next to the code so it
 versions with it (a mechanism change updates this file in the same commit). Purpose:
 catch drift between intent and behavior.
