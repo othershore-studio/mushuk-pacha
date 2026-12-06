@@ -776,3 +776,40 @@ distraction), not the goal. The three questions this tests (Daniel's framing):
    sharply-differentiated tools win (too many similar tools → selection errors — [[tool-use-is-a-stack]] /
    mcp-server-standard). So the real question is the **granularity sweet spot** where per-tool guidance is captured
    *and* selection stays clean — not "tool-ify everything" (which eventually hurts).
+
+---
+
+## Why this program: tools and memory as the thesis (2026-12-06)
+
+The *why* under the design directions, and the center of the whole experiment.
+
+**Capability = a reasoning core × what you bolt onto it.** A model with good tools is a person with tools; the
+same model bare-handed is not. So the measurable question is the DELTA — how much a model gains from tools, and
+from memory — and the cross-model ladder (Gemma/Haiku below the floor, Qwen/Opus above) is the first real
+measurement: **the gain is reasoning-gated.** Opus extracts far more from the *same* Khipu/recall than Gemma does
+(it curates richer notes, recalls just-in-time, commits against the gradient). Same extras, different multiplier
+captured. This is the architecture thesis in its sharpest, testable form: intelligence as reasoning × usable
+extras, not scale.
+
+**Two pillars:**
+
+1. **Tools (do things).** How much can a model gain from tools — *if* it reasons well enough AND the tools are
+   made usable? Usability is not a given: verb/noun consistency, affordance framing, one-word-per-concept (the
+   tool-use stack; mcp-server-standard §8). The person-with-tools image is the claim; `tool-ification` (Design
+   direction D) is how we realize and measure it. The gain has a ceiling set by the select layer — fewer, broader,
+   sharper tools win.
+
+2. **Memory (preserve + retrieve, across the context wipe and across sessions).** A faculty models are NOT really
+   trained for — unlike tools, which are increasingly in training — so memory-use is *more* reasoning-gated and
+   *less* native. A new-type memory: shared across sessions, with search, tags, salience (the Khipu /
+   associative-memory-MCP — the hippocampus the thesis predicts). **Expectation, tied to the ladder: frontier
+   models (Opus) will use it well; Gemma only limitedly.** Closest existing analog: the memory Claude Chat has,
+   and the `.md` files in Claude's `.claude/` directory (an external, model-authored store it already curates).
+   The sharp experiment: **give Opus a memory-MCP + "store all you want to preserve here" and watch what it
+   does** — does it spontaneously curate a rich, retrievable external memory (the way it already wrote a better
+   PIN note than Haiku), and would a *shared* one let one session hand another what we now pass in files? That is
+   the memory-mcp premise, and it is the frontier end of the same reasoning-gated-extras curve.
+
+The sovereignty note (vs baked-in memory like Qwen4's Engram): this external memory is editable, inspectable, and
+shareable across sessions — properties a trained-in store structurally cannot have. Same direction the field is
+moving (capacity decoupled from compute), different locus (user-owned).
