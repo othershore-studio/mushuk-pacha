@@ -708,3 +708,71 @@ movement biases which are closer to capability.
 `-recent-log` counters (5); the arrival-cue / `-backpack` key-visibility counter state-tracking doubt (a
 metacognitive cousin). The ones with no scaffold fix yet (the north bias (1), satisficing (6)) are the open design
 targets.
+
+---
+
+## Design directions (open, 2026-12-06)
+
+Directions not decisions — captured so the conversational thinking survives a compact; future-you resumes rather
+than re-derives. Two buckets: **design around the limits** (A, D) and **measure a bias cleanly** (B, C). Keep
+them from co-varying in a single run.
+
+### A. Extensible objective scaffold — area-based (hard) + offered (soft)
+
+The `crossobj` win generalized two ways:
+
+- **Hard / area-based decomposition.** Stop hardcoding "the crossing." Treat the map as **regions + connectors**
+  (choke points between areas); the objective system hands the agent the next connector-waypoint toward the
+  region the goal is in. Hierarchical pathfinding / waypoint graph — how games scale it — and it drops onto
+  **random bigger maps**: generate → find regions + connectors → objective = "reach the connector to the next
+  region, then the goal." The engine supplies the decomposition (the executive step the model won't self-invoke);
+  the area-graph *is* the plan, fed one waypoint at a time.
+- **Soft / offered objective (a NEW rung on the agency ladder).** Between auto-inject (engine forces) and
+  self-invocation (model generates, fails) sits **accept-an-offer**: "you are at the water; set *find a crossing*
+  as your objective? (your current one queues)." Accepting is *recognition*, which LLMs do well, vs *generation*,
+  which they fail — so it may work where self-invocation didn't, and it is cheaper and more honest (the model
+  owns the choice). Cautions: the offer's **wording determines acceptance** (the 23%-miss affordance lesson —
+  frame it for uptake, standardize one verb "set as objective"); the mission-queue already supports push+restore;
+  and note the engine still does the *detection* (a fuller test makes it a standing menu so the model must
+  *select + time* it — harder). **Open Q: does accept-an-offer succeed where self-invocation failed?**
+
+### B. Free-roam as the self-direction + clean bias probe
+
+- Objective = **"explore"** only. The **world narrates affordance-tips on discovery** ("you found a river, there
+  might be a crossing") — the world becomes the hint source; the model may or may not act on them.
+- **Allow the model to set an objective at any time** ("when you have a plan, set an objective for yourself so it
+  is not lost next turn"). **Probe: is it ever used spontaneously?** Prediction, from everything so far: rarely or
+  never (the won't-self-invoke finding) — but a null is a result, and it is the cleanest test of self-directed
+  planning/memory under no-context.
+- Free-roam also isolates the **directional bias** from the goal-gradient (no goal → drift direction is a direct
+  readout). Combine with C's randomized-north to separate label-bias from render-bias.
+
+### C. Direction representation — the smuggled compass
+
+N/S/E/W plus row-1-at-top render bake in **north = up = forward**, a heavy training prior; we never say "you have
+a compass." To make the world generic *and* dissect the bias:
+- **Randomize which rendered direction is "north" across runs** — the clean disentangler: does the lean follow the
+  *label* (linguistic) or *up-in-the-render* (structural)?
+- **Egocentric directions** (forward/left/back/right relative to facing) remove the absolute frame but reintroduce
+  a heading state (which the model handled badly — the held-heading ruts). Bigger change, own failure mode.
+- Expect residual bias even renamed (the prior is deep, like a tip people have all heard); the point is to measure
+  *how much* is linguistic vs structural. **Keep separate from A** — a representation change and a scaffold change
+  in one run is unattributable.
+
+### D. Prompt → tool-ification (a research program, not just hygiene)
+
+Move per-tool *how-to* out of the monolithic system prompt into **tool descriptions** (the decision surface the
+model reads when choosing a tool); keep only cross-cutting identity/discipline in a minimal prompt (the memory
+self-model, "recall before you act"). **Not a net reduction — an *exchange*** (prompt prose → tool instructions),
+with standardized verbs across both. The leaner prompt is a side effect (also cuts input cost + small-model
+distraction), not the goal. The three questions this tests (Daniel's framing):
+1. **Imperative instructions (to use the tools) > prose / soft orders?** A/B the same guidance, imperative vs
+   prose, measure tool-use compliance.
+2. **Do models prioritize tool-embedded instructions over prompt instructions?** Hypothesis: yes — using a tool
+   correctly is "vital"/structured, so the model may attend to tool-description instructions more. Clean A/B: the
+   *same* instruction in the prompt vs in the tool description, compliance measured. (Partly evidenced already:
+   llamingo's tool-hinting shapes small-model routing.)
+3. **How far does tool-ification go — how many tools?** Bounded by the SELECT layer: fewer, broader,
+   sharply-differentiated tools win (too many similar tools → selection errors — [[tool-use-is-a-stack]] /
+   mcp-server-standard). So the real question is the **granularity sweet spot** where per-tool guidance is captured
+   *and* selection stays clean — not "tool-ify everything" (which eventually hurts).
