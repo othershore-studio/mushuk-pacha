@@ -2,11 +2,21 @@
 
 *Kichwa: "new world / new era."*
 
-> **Status: archived. A failed experiment.** It never answered the question it was built to
-> answer, and over ~two weeks it drifted from a memory experiment into a study of model
-> navigation and behavior. The code runs and the tests pass; the thesis it was meant to test
-> remains **untested here**. This README is the honest post-mortem. The surviving lessons are
-> below and in [`docs/behavior-inventory.md`](docs/behavior-inventory.md).
+> **Status: archived. This experiment failed.** It never answered the question it was built to
+> answer — not for lack of effort, but because of a **design mistake baked in from day one** (below).
+> Over ~two weeks it drifted from a memory experiment into a model-behavior study, throwing off
+> interesting side-findings that masked a dead core question. The code runs and the tests pass; the
+> thesis it set out to test is **still untested.** This post-mortem is written blunt on purpose — so
+> the next person doesn't walk into the same hole. Lessons below and in
+> [`docs/behavior-inventory.md`](docs/behavior-inventory.md).
+
+> **⚠ The one mistake to avoid, if you're considering something like this:** do **not** pick a model
+> *below the capability floor* as the instrument for studying a capability-dependent faculty. **Using**
+> a memory is itself reasoning-gated — a small local model (here, a 12B) will not self-invoke a memory
+> hard enough to *develop* through it, so it can never exercise the thing you're trying to measure. You
+> will burn weeks scaffolding around the model's inability and end up measuring the artifacts instead.
+> If you want to study memory, start with a model that can already use one, then scale *down* to find
+> the floor — never up from a model that's under it.
 
 ## What it set out to do
 
@@ -37,13 +47,19 @@ whole point — delete a note, measure the loss — had no robust signal to abla
 With the memory signal out of reach, the measurable signal migrated to what the instrument *could*
 show: how the model moved through the world. The project drifted — across the Khipu, missions,
 backpacks, a day/night body loop, and finally a four-model navigation study — accruing real
-observations about model *behavior* while quietly abandoning the original question. That drift is
-the failure: an honest experiment would have found a harder instrument, or declared the memory
-question unanswerable here, sooner than it did.
+observations about model *behavior* while quietly abandoning the original question.
+
+That drift is the real failure, and the subtle one. The behavioral findings were genuinely
+interesting — which is exactly what made them dangerous: they kept the project *feeling* productive
+while the question it was built to answer stayed dead. The warning sign was there in week one — the
+12B wouldn't touch the memory unprompted — and the honest move was to stop then: find a harder
+instrument, or declare the question unanswerable here. It didn't, for about two weeks. **Interesting
+side-results are how a failed experiment keeps you. Watch for them.**
 
 ## What survived
 
-Lessons that are real, stated without inflation:
+Real lessons — but be clear-eyed: these are **salvage, not vindication.** None of them is what the
+experiment was *for*. Stated without inflation:
 
 1. **Tool affordance is a measurable behavior, and a small model is the instrument that reveals
    it.** A fact stored in a tool labelled *"remember this place"* missed 23% of the time — the 12B
