@@ -673,7 +673,11 @@ direction, do not self-start a correction), noted where so.
    **refuted**: Haiku is *below the crossing floor*, where gross goal-capture swamps any finer directional effect.
    **The north bias manifests only ABOVE the floor** — in crossing-capable models (Qwen: crosses south, fails
    north; Opus: both, 3x longer on north). Below it (Gemma, Haiku) the failure is symmetric and no directional
-   bias shows. North bias = a second-order asymmetry layered on (2), visible only once gross capture is overcome.
+   bias shows. **Gemma TESTED on the flip too (2026-12-06): near-perfect mirror — bottom `[6,6]/[6,7]` (south
+   goal) → top `[6,2]/[6,1]` (north goal), essentially identical depth (81/31 vs 83/29 turns pinned).** So the two
+   below-floor models (baseline Gemma + small-Claude Haiku) both confirm direction-symmetric goal-capture with no
+   lean; the north bias is strictly a crossing-capable-model phenomenon. North bias = a second-order asymmetry
+   layered on (2), visible only once gross capture is overcome.
    Likely source of the lean (where it does show): the map renders row 1 at top and "up" is the default-forward in
    most grid/screen training data — a weak "up = toward progress" prior. Small; only bites when it compounds with
    the goal-gradient at a gap.
